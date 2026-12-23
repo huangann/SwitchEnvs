@@ -167,12 +167,14 @@ func (a *App) DeleteEnvVarFromSwitchEnv(key string) error {
 }
 
 // GetConfigDir returns the config directory path
+// Data is stored beside the executable (portable mode): <exe_dir>/.switchenvs
 func getConfigDir() (string, error) {
-	usr, err := user.Current()
+	exePath, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	configDir := filepath.Join(usr.HomeDir, ".switchenvs")
+
+	configDir := filepath.Join(filepath.Dir(exePath), ".switchenvs")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return "", err
 	}
