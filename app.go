@@ -251,6 +251,85 @@ func (a *App) SetAppliedScheme(name string) error {
 	return os.WriteFile(filePath, data, 0644)
 }
 
+// appliedState is the on-disk structure of applied_scheme.json;
+// Keys tracks which variables were synced to user-level env by the last apply
+type appliedState struct {
+	SchemeName string   `json:"schemeName"`
+	Keys       []string `json:"keys"`
+}
+
+// loadAppliedKeys reads the keys synced by the last apply from applied_scheme.json
+func loadAppliedKeys() ([]string, error) {
+	filePath, err := GetAppliedSchemeFilePath()
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var state appliedState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return nil, err
+	}
+
+	return state.Keys, nil
+}
+
+// writeAppliedState saves the applied scheme name together with its synced keys
+func writeAppliedState(name string, keys []string) error {
+	filePath, err := GetAppliedSchemeFilePath()
+	if err != nil {
+		return err
+	}
+
+	state := appliedState{SchemeName: name, Keys: keys}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(filePath, data, 0644)
+}
+
+// mapKeys extracts the variable keys of a scheme
+func mapKeys(scheme SchemeData) []string {
+	keys := make([]string, 0, len(scheme))
+	for key := range scheme {
+		keys = append(keys, key)
+	}
+
+	return keys
+}
+
+// syncUserEnv upserts scheme vars into user-level registry env and broadcasts
+// the change; keys applied before but absent now are removed to avoid stale values
+func syncUserEnv(prevKeys []string, scheme SchemeData) error {
+	for key, value := range scheme {
+		if err := setUserEnvRegistry(key, value); err != nil {
+			return err
+		}
+	}
+
+	for _, key := range prevKeys {
+		if _, exists := scheme[key]; exists {
+			continue
+		}
+
+		if err := deleteUserEnvRegistry(key); err != nil {
+			return err
+		}
+	}
+
+	broadcastEnvChange()
+	return nil
+}
+
 // LoadSchemes loads all saved schemes from file
 func LoadSchemes() (*AllSchemes, error) {
 	filePath, err := GetSchemesFilePath()
@@ -377,8 +456,19 @@ func (a *App) ApplyEnvScheme(name string) error {
 		os.Setenv(key, value)
 	}
 
-	// Save applied scheme state
-	if err := a.SetAppliedScheme(name); err != nil {
+	// Read keys synced by the last apply to clean up stale registry vars after switching
+	prevKeys, err := loadAppliedKeys()
+	if err != nil {
+		return err
+	}
+
+	// Sync to user-level registry env and broadcast, so newly started processes get the new values at once
+	if err := syncUserEnv(prevKeys, scheme); err != nil {
+		return err
+	}
+
+	// Save applied scheme state (keys are kept for stale cleanup on the next switch)
+	if err := writeAppliedState(name, mapKeys(scheme)); err != nil {
 		return err
 	}
 
