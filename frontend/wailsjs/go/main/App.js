@@ -6,14 +6,6 @@ export function AddEnvVarToSwitchEnv(arg1, arg2) {
   return window['go']['main']['App']['AddEnvVarToSwitchEnv'](arg1, arg2);
 }
 
-export function ApplyEnvScheme(arg1) {
-  return window['go']['main']['App']['ApplyEnvScheme'](arg1);
-}
-
-export function ApplyEnvSchemeToShell(arg1) {
-  return window['go']['main']['App']['ApplyEnvSchemeToShell'](arg1);
-}
-
 export function DeleteEnvScheme(arg1) {
   return window['go']['main']['App']['DeleteEnvScheme'](arg1);
 }
@@ -38,8 +30,8 @@ export function ExportSchemes() {
   return window['go']['main']['App']['ExportSchemes']();
 }
 
-export function GetAppliedScheme() {
-  return window['go']['main']['App']['GetAppliedScheme']();
+export function GetEnabledSchemes() {
+  return window['go']['main']['App']['GetEnabledSchemes']();
 }
 
 export function GetEnvSchemes() {
@@ -66,10 +58,6 @@ export function ReloadCurrentScheme(arg1) {
   return window['go']['main']['App']['ReloadCurrentScheme'](arg1);
 }
 
-export function RemoveFromShellConfig(arg1) {
-  return window['go']['main']['App']['RemoveFromShellConfig'](arg1);
-}
-
 export function SaveEnvScheme(arg1, arg2) {
   return window['go']['main']['App']['SaveEnvScheme'](arg1, arg2);
 }
@@ -82,14 +70,10 @@ export function SaveFileToPath(arg1, arg2) {
   return window['go']['main']['App']['SaveFileToPath'](arg1, arg2);
 }
 
-export function SetAppliedScheme(arg1) {
-  return window['go']['main']['App']['SetAppliedScheme'](arg1);
-}
-
 export function SetEnvVar(arg1, arg2) {
   return window['go']['main']['App']['SetEnvVar'](arg1, arg2);
 }
 
-export function WriteToShellConfig(arg1, arg2) {
-  return window['go']['main']['App']['WriteToShellConfig'](arg1, arg2);
+export function SetSchemeEnabled(arg1, arg2) {
+  return window['go']['main']['App']['SetSchemeEnabled'](arg1, arg2);
 }

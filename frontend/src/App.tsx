@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { 
-  Plus, 
-  Trash2, 
-  Copy, 
-  Play, 
-  Search, 
+import {
+  Plus,
+  Trash2,
+  Copy,
+  Play,
+  Pause,
+  Search,
   Download,
   Upload,
   Terminal,
@@ -16,14 +17,13 @@ import {
   SaveEnvScheme,
   DeleteEnvScheme,
   DuplicateEnvScheme,
-  ApplyEnvScheme,
+  SetSchemeEnabled,
   ExportSchemes,
   ExportScheme,
   ImportSchemes,
   ImportSchemeData,
-  WriteToShellConfig,
   ReloadCurrentScheme,
-  GetAppliedScheme,
+  GetEnabledSchemes,
   SaveFileToPath,
   SaveFileDialog,
 } from '../wailsjs/go/main/App';
@@ -34,7 +34,7 @@ import { main } from '../wailsjs/go/models';
 function App() {
   const [schemes, setSchemes] = useState<Record<string, Record<string, string>>>({});
   const [selectedScheme, setSelectedScheme] = useState<string>('');
-  const [appliedScheme, setAppliedScheme] = useState<string>('');
+  const [enabledSchemes, setEnabledSchemes] = useState<string[]>([]);
   const [newSchemeName, setNewSchemeName] = useState('');
   const [editingVar, setEditingVar] = useState<{ key: string; value: string } | null>(null);
   const [newVarKey, setNewVarKey] = useState('');
@@ -69,11 +69,9 @@ function App() {
       if (schemeNames.length > 0 && !selectedScheme) {
         setSelectedScheme(schemeNames[0]);
       }
-      // Load the previously applied scheme
-      const applied = await GetAppliedScheme();
-      if (applied && schemesData[applied]) {
-        setAppliedScheme(applied);
-      }
+      // Load the enabled scheme list
+      const enabled = await GetEnabledSchemes();
+      setEnabledSchemes(enabled || []);
     } catch (err) {
       showMessage('Failed to load schemes');
     }
@@ -99,9 +97,6 @@ function App() {
       setSchemes(updatedSchemes);
       await SaveEnvScheme(selectedScheme, updatedSchemes[selectedScheme]);
       await ReloadCurrentScheme(selectedScheme);
-      if (appliedScheme === selectedScheme) {
-        await ApplyEnvScheme(selectedScheme);
-      }
       showMessage(`Set ${key}`);
       loadSchemes();
     } catch (err) {
@@ -117,9 +112,6 @@ function App() {
         setSchemes(updatedSchemes);
         await SaveEnvScheme(selectedScheme, updatedSchemes[selectedScheme]);
         await ReloadCurrentScheme(selectedScheme);
-        if (appliedScheme === selectedScheme) {
-          await ApplyEnvScheme(selectedScheme);
-        }
         showMessage(`Deleted ${key}`);
         loadSchemes();
       }
@@ -180,20 +172,15 @@ function App() {
     }
   };
 
-  const handleApplyScheme = async (name: string) => {
+  const handleToggleScheme = async (name: string) => {
     try {
-      // Apply to current process
-      const schemeVars = schemes[name];
-      if (schemeVars) {
-        await ApplyEnvScheme(name);
-        await WriteToShellConfig(name, schemeVars);
-      }
-      setAppliedScheme(name);
+      const nextEnabled = !enabledSchemes.includes(name);
+      await SetSchemeEnabled(name, nextEnabled);
       setSelectedScheme(name);
-      showMessage(`Applied ${name}`);
+      showMessage(nextEnabled ? `Enabled ${name}` : `Disabled ${name}`);
       loadSchemes();
     } catch (err) {
-      showMessage('Failed to apply scheme');
+      showMessage('Failed to toggle scheme');
     }
   };
 
@@ -260,9 +247,6 @@ function App() {
       setSchemes(updatedSchemes);
       await SaveEnvScheme(selectedScheme, updatedSchemes[selectedScheme]);
       await ReloadCurrentScheme(selectedScheme);
-      if (appliedScheme === selectedScheme) {
-        await ApplyEnvScheme(selectedScheme);
-      }
       showMessage(`Added ${newVarKey}`);
       setNewVarKey('');
       setNewVarValue('');
@@ -342,18 +326,18 @@ function App() {
                       `}
                   >
                       <div className="flex items-center gap-3 overflow-hidden">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${appliedScheme === name ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-slate-300'}`}></span>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${enabledSchemes.includes(name) ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-slate-300'}`}></span>
                           <span className="truncate font-medium text-sm">{name}</span>
                       </div>
                       
                       {/* Hover Actions */}
                       <div className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ${selectedScheme === name ? 'opacity-100' : ''}`}>
-                           <button 
-                              onClick={(e) => { e.stopPropagation(); handleApplyScheme(name); }}
+                           <button
+                              onClick={(e) => { e.stopPropagation(); handleToggleScheme(name); }}
                               className="p-1.5 hover:bg-white hover:text-green-600 rounded-md transition-colors hover:shadow-sm"
-                              title="Apply this scheme"
+                              title={enabledSchemes.includes(name) ? 'Disable this scheme' : 'Enable this scheme'}
                           >
-                              <Play size={14} />
+                              {enabledSchemes.includes(name) ? <Pause size={14} /> : <Play size={14} />}
                           </button>
                           <button 
                               onClick={(e) => { e.stopPropagation(); handleDuplicateSchemeClick(name); }}
@@ -410,7 +394,7 @@ function App() {
                    <h2 className="text-lg font-bold text-slate-800 tracking-tight">
                       {selectedScheme || 'No scheme selected'}
                    </h2>
-                   {appliedScheme === selectedScheme && selectedScheme && (
+                   {selectedScheme && enabledSchemes.includes(selectedScheme) && (
                        <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-bold border border-green-200 flex items-center gap-1.5">
                           <span className="relative flex h-2 w-2">
                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>

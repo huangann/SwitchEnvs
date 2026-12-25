@@ -4,10 +4,6 @@ import {main} from '../models';
 
 export function AddEnvVarToSwitchEnv(arg1:string,arg2:string):Promise<void>;
 
-export function ApplyEnvScheme(arg1:string):Promise<void>;
-
-export function ApplyEnvSchemeToShell(arg1:string):Promise<string>;
-
 export function DeleteEnvScheme(arg1:string):Promise<void>;
 
 export function DeleteEnvVar(arg1:string):Promise<void>;
@@ -20,7 +16,7 @@ export function ExportScheme(arg1:string):Promise<string>;
 
 export function ExportSchemes():Promise<string>;
 
-export function GetAppliedScheme():Promise<string>;
+export function GetEnabledSchemes():Promise<Array<string>>;
 
 export function GetEnvSchemes():Promise<Record<string, Record<string, string>>>;
 
@@ -34,16 +30,12 @@ export function ImportSchemes(arg1:string):Promise<void>;
 
 export function ReloadCurrentScheme(arg1:string):Promise<void>;
 
-export function RemoveFromShellConfig(arg1:string):Promise<void>;
-
 export function SaveEnvScheme(arg1:string,arg2:Record<string, string>):Promise<void>;
 
 export function SaveFileDialog(arg1:main.DialogOptions):Promise<string>;
 
 export function SaveFileToPath(arg1:string,arg2:string):Promise<void>;
 
-export function SetAppliedScheme(arg1:string):Promise<void>;
-
 export function SetEnvVar(arg1:string,arg2:string):Promise<void>;
 
-export function WriteToShellConfig(arg1:string,arg2:Record<string, string>):Promise<void>;
+export function SetSchemeEnabled(arg1:string,arg2:boolean):Promise<void>;

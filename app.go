@@ -199,67 +199,22 @@ func GetAppliedSchemeFilePath() (string, error) {
 	return filepath.Join(configDir, "applied_scheme.json"), nil
 }
 
-// GetAppliedScheme returns the name of the currently applied scheme
-func (a *App) GetAppliedScheme() (string, error) {
-	filePath, err := GetAppliedSchemeFilePath()
-	if err != nil {
-		return "", err
-	}
-
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
-		return "", err
-	}
-
-	var result struct {
-		SchemeName string `json:"schemeName"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return "", err
-	}
-
-	return result.SchemeName, nil
-}
-
-// SetAppliedScheme saves the name of the currently applied scheme
-func (a *App) SetAppliedScheme(name string) error {
-	filePath, err := GetAppliedSchemeFilePath()
-	if err != nil {
-		return err
-	}
-
-	var data []byte
-	if name == "" {
-		// Clear the applied scheme
-		data = []byte("{}")
-	} else {
-		result := struct {
-			SchemeName string `json:"schemeName"`
-		}{
-			SchemeName: name,
-		}
-		var err error
-		data, err = json.Marshal(result)
-		if err != nil {
-			return err
-		}
-	}
-
-	return os.WriteFile(filePath, data, 0644)
+// enabledEntry tracks one enabled scheme and the keys it last synced
+type enabledEntry struct {
+	Name string   `json:"name"`
+	Keys []string `json:"keys"`
 }
 
 // appliedState is the on-disk structure of applied_scheme.json;
-// Keys tracks which variables were synced to user-level env by the last apply
+// SchemeName/Keys keep backward compatibility with the old single-scheme format
 type appliedState struct {
-	SchemeName string   `json:"schemeName"`
-	Keys       []string `json:"keys"`
+	SchemeName string         `json:"schemeName,omitempty"`
+	Keys       []string       `json:"keys,omitempty"`
+	Enabled    []enabledEntry `json:"enabled"`
 }
 
-// loadAppliedKeys reads the keys synced by the last apply from applied_scheme.json
-func loadAppliedKeys() ([]string, error) {
+// loadEnabledState reads the enabled scheme list, migrating the old single-scheme format
+func loadEnabledState() (*appliedState, error) {
 	filePath, err := GetAppliedSchemeFilePath()
 	if err != nil {
 		return nil, err
@@ -268,7 +223,7 @@ func loadAppliedKeys() ([]string, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return &appliedState{}, nil
 		}
 		return nil, err
 	}
@@ -278,17 +233,21 @@ func loadAppliedKeys() ([]string, error) {
 		return nil, err
 	}
 
-	return state.Keys, nil
+	// Migrate the old single-scheme format: non-empty schemeName means it is the only enabled scheme
+	if state.Enabled == nil && state.SchemeName != "" {
+		state.Enabled = []enabledEntry{{Name: state.SchemeName, Keys: state.Keys}}
+	}
+
+	return &state, nil
 }
 
-// writeAppliedState saves the applied scheme name together with its synced keys
-func writeAppliedState(name string, keys []string) error {
+// writeEnabledState saves the enabled scheme list
+func writeEnabledState(state *appliedState) error {
 	filePath, err := GetAppliedSchemeFilePath()
 	if err != nil {
 		return err
 	}
 
-	state := appliedState{SchemeName: name, Keys: keys}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
@@ -305,29 +264,6 @@ func mapKeys(scheme SchemeData) []string {
 	}
 
 	return keys
-}
-
-// syncUserEnv upserts scheme vars into user-level registry env and broadcasts
-// the change; keys applied before but absent now are removed to avoid stale values
-func syncUserEnv(prevKeys []string, scheme SchemeData) error {
-	for key, value := range scheme {
-		if err := setUserEnvRegistry(key, value); err != nil {
-			return err
-		}
-	}
-
-	for _, key := range prevKeys {
-		if _, exists := scheme[key]; exists {
-			continue
-		}
-
-		if err := deleteUserEnvRegistry(key); err != nil {
-			return err
-		}
-	}
-
-	broadcastEnvChange()
-	return nil
 }
 
 // LoadSchemes loads all saved schemes from file
@@ -406,8 +342,14 @@ func (a *App) GetEnvSchemes() (map[string]map[string]string, error) {
 	return result, nil
 }
 
-// DeleteEnvScheme deletes a scheme by name
+// DeleteEnvScheme deletes a scheme by name; an enabled scheme is disabled first
+// so its keys are cleaned from the registry and shell env
 func (a *App) DeleteEnvScheme(name string) error {
+	// Disable before delete, cleaning up stale registry and shell keys
+	if err := a.SetSchemeEnabled(name, false); err != nil {
+		return err
+	}
+
 	schemes, err := LoadSchemes()
 	if err != nil {
 		return err
@@ -439,100 +381,143 @@ func (a *App) DuplicateEnvScheme(name string, newName string) error {
 	return SaveSchemes(schemes)
 }
 
-// ApplyEnvScheme applies a scheme's variables to the current process
-func (a *App) ApplyEnvScheme(name string) error {
+// SetSchemeEnabled enables or disables a scheme; the registry env and ~/.switch_env
+// always mirror the union of all enabled schemes, so newly started processes
+// pick up changes immediately
+func (a *App) SetSchemeEnabled(name string, enabled bool) error {
 	schemes, err := LoadSchemes()
 	if err != nil {
 		return err
 	}
 
-	scheme, exists := schemes.Schemes[name]
-	if !exists {
+	if _, exists := schemes.Schemes[name]; !exists {
 		return fmt.Errorf("scheme '%s' not found", name)
 	}
 
-	// Apply to current process
-	for key, value := range scheme {
-		os.Setenv(key, value)
-	}
-
-	// Read keys synced by the last apply to clean up stale registry vars after switching
-	prevKeys, err := loadAppliedKeys()
+	state, err := loadEnabledState()
 	if err != nil {
 		return err
 	}
 
-	// Sync to user-level registry env and broadcast, so newly started processes get the new values at once
-	if err := syncUserEnv(prevKeys, scheme); err != nil {
-		return err
+	// Collect the keys synced before the change, for stale cleanup in the union sync
+	prevKeys := collectEntryKeys(state.Enabled)
+
+	index := indexOfEnabled(state.Enabled, name)
+	if index < 0 && enabled {
+		state.Enabled = append(state.Enabled, enabledEntry{Name: name})
+	}
+	if index >= 0 && !enabled {
+		state.Enabled = append(state.Enabled[:index], state.Enabled[index+1:]...)
 	}
 
-	// Save applied scheme state (keys are kept for stale cleanup on the next switch)
-	if err := writeAppliedState(name, mapKeys(scheme)); err != nil {
-		return err
-	}
-
-	return nil
+	return syncEnabledState(state, prevKeys)
 }
 
-// ApplyEnvSchemeToShell applies a scheme to shell config (~/.zshrc)
-func (a *App) ApplyEnvSchemeToShell(name string) (string, error) {
+// GetEnabledSchemes returns the names of all enabled schemes
+func (a *App) GetEnabledSchemes() ([]string, error) {
+	state, err := loadEnabledState()
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(state.Enabled))
+	for _, entry := range state.Enabled {
+		names = append(names, entry.Name)
+	}
+
+	return names, nil
+}
+
+// indexOfEnabled returns the index of a scheme in the enabled list, -1 if absent
+func indexOfEnabled(entries []enabledEntry, name string) int {
+	for i, entry := range entries {
+		if entry.Name == name {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// collectEntryKeys unions the synced key records of all enabled entries
+func collectEntryKeys(entries []enabledEntry) map[string]bool {
+	keys := make(map[string]bool)
+	for _, entry := range entries {
+		for _, key := range entry.Keys {
+			keys[key] = true
+		}
+	}
+
+	return keys
+}
+
+// syncEnabledState applies an enabled-list change: it removes registry keys no
+// longer covered, upserts the union of the enabled schemes, refreshes each
+// entry's key record and rewrites ~/.switch_env; schemes stack in enable order
+// and the later one wins on key conflicts
+func syncEnabledState(state *appliedState, prevKeys map[string]bool) error {
 	schemes, err := LoadSchemes()
 	if err != nil {
-		return "", err
+		return err
 	}
 
-	scheme, exists := schemes.Schemes[name]
-	if !exists {
-		return "", fmt.Errorf("scheme '%s' not found", name)
+	union := make(SchemeData)
+	for _, entry := range state.Enabled {
+		for key, value := range schemes.Schemes[entry.Name] {
+			union[key] = value
+		}
 	}
 
-	// Generate shell commands
-	var commands strings.Builder
-	commands.WriteString("# SwitchEnvs: " + name + "\n")
-	for key, value := range scheme {
-		commands.WriteString(fmt.Sprintf("export %s=\"%s\"\n", key, value))
-	}
-	commands.WriteString("# End SwitchEnvs\n")
+	for key := range prevKeys {
+		if _, exists := union[key]; exists {
+			continue
+		}
 
-	return commands.String(), nil
+		if err := deleteUserEnvRegistry(key); err != nil {
+			return err
+		}
+	}
+
+	for key, value := range union {
+		if err := setUserEnvRegistry(key, value); err != nil {
+			return err
+		}
+	}
+
+	broadcastEnvChange()
+
+	// Refresh each entry's key record for stale cleanup on the next sync
+	for i := range state.Enabled {
+		state.Enabled[i].Keys = mapKeys(schemes.Schemes[state.Enabled[i].Name])
+	}
+	if err := writeEnabledState(state); err != nil {
+		return err
+	}
+
+	return writeShellEnv(union)
 }
 
-// GetSwitchEnvFilePath returns the path to the switch_env file
-func GetSwitchEnvFilePath() (string, error) {
-	usr, err := user.Current()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(usr.HomeDir, ".switch_env"), nil
-}
-
-// WriteToShellConfig writes environment variables to ~/.switch_env file
-// and adds source command to ~/.zshrc if not present
-func (a *App) WriteToShellConfig(name string, vars map[string]string) error {
+// writeShellEnv writes the enabled schemes' union to ~/.switch_env and makes
+// sure ~/.zshrc keeps the source command
+func writeShellEnv(unionVars SchemeData) error {
 	usr, err := user.Current()
 	if err != nil {
 		return err
 	}
 
-	// Write environment variables to ~/.switch_env
-	switchEnvPath := filepath.Join(usr.HomeDir, ".switch_env")
-
-	// Write the entire file with only this scheme's variables
-	// This ensures scheme isolation
 	var newContent strings.Builder
-	newContent.WriteString("# SwitchEnvs: " + name + "\n")
-	for key, value := range vars {
+	newContent.WriteString("# SwitchEnvs (enabled schemes union)\n")
+	for key, value := range unionVars {
 		newContent.WriteString(fmt.Sprintf("export %s=\"%s\"\n", key, value))
 	}
 	newContent.WriteString("# End SwitchEnvs\n")
 
-	// Write to ~/.switch_env
+	switchEnvPath := filepath.Join(usr.HomeDir, ".switch_env")
 	if err := os.WriteFile(switchEnvPath, []byte(newContent.String()), 0644); err != nil {
 		return err
 	}
 
-	// Add source command to ~/.zshrc if not present
+	// Append source command to ~/.zshrc if not present
 	zshrcPath := filepath.Join(usr.HomeDir, ".zshrc")
 	sourceCmd := "source ~/.switch_env"
 
@@ -542,57 +527,27 @@ func (a *App) WriteToShellConfig(name string, vars map[string]string) error {
 	}
 
 	zshrcContent := string(zshrcData)
-	if !strings.Contains(zshrcContent, sourceCmd) {
-		// Append source command
-		var newZshrc strings.Builder
-		newZshrc.WriteString(zshrcContent)
-		if !strings.HasSuffix(zshrcContent, "\n") {
-			newZshrc.WriteString("\n")
-		}
-		newZshrc.WriteString("# SwitchEnvs\n")
-		newZshrc.WriteString(sourceCmd + "\n")
-		return os.WriteFile(zshrcPath, []byte(newZshrc.String()), 0644)
+	if strings.Contains(zshrcContent, sourceCmd) {
+		return nil
 	}
 
-	return nil
+	var newZshrc strings.Builder
+	newZshrc.WriteString(zshrcContent)
+	if !strings.HasSuffix(zshrcContent, "\n") {
+		newZshrc.WriteString("\n")
+	}
+	newZshrc.WriteString("# SwitchEnvs\n")
+	newZshrc.WriteString(sourceCmd + "\n")
+	return os.WriteFile(zshrcPath, []byte(newZshrc.String()), 0644)
 }
 
-// RemoveFromShellConfig removes SwitchEnvs entries from ~/.switch_env
-func (a *App) RemoveFromShellConfig(name string) error {
+// GetSwitchEnvFilePath returns the path to the switch_env file
+func GetSwitchEnvFilePath() (string, error) {
 	usr, err := user.Current()
 	if err != nil {
-		return err
+		return "", err
 	}
-
-	switchEnvPath := filepath.Join(usr.HomeDir, ".switch_env")
-
-	existingData, err := os.ReadFile(switchEnvPath)
-	if err != nil {
-		return err
-	}
-
-	content := string(existingData)
-	lines := strings.Split(content, "\n")
-	var filteredLines []string
-	skipping := false
-
-	for _, line := range lines {
-		if strings.HasPrefix(line, "# SwitchEnvs:") && strings.Contains(line, name) {
-			skipping = true
-			continue
-		}
-		if skipping {
-			if strings.HasPrefix(line, "# End SwitchEnvs") {
-				skipping = false
-				continue
-			}
-			continue
-		}
-		filteredLines = append(filteredLines, line)
-	}
-
-	newContent := strings.Join(filteredLines, "\n")
-	return os.WriteFile(switchEnvPath, []byte(newContent), 0644)
+	return filepath.Join(usr.HomeDir, ".switch_env"), nil
 }
 
 // ExportSchemes exports all schemes to JSON string
@@ -687,26 +642,20 @@ func (a *App) SaveFileToPath(filePath, content string) error {
 	return os.WriteFile(filePath, []byte(content), 0644)
 }
 
-// ReloadCurrentScheme reloads the current scheme's variables to ~/.switch_env
-// This is called when a scheme's variables are modified
+// ReloadCurrentScheme re-syncs the enabled schemes' union after a scheme's
+// variables change; it only takes effect when the scheme is currently enabled
 func (a *App) ReloadCurrentScheme(name string) error {
-	schemes, err := LoadSchemes()
+	state, err := loadEnabledState()
 	if err != nil {
 		return err
 	}
 
-	scheme, exists := schemes.Schemes[name]
-	if !exists {
-		return fmt.Errorf("scheme '%s' not found", name)
+	// A disabled scheme's edit must not touch the registry or shell env
+	if indexOfEnabled(state.Enabled, name) < 0 {
+		return nil
 	}
 
-	// Apply to current process
-	for key, value := range scheme {
-		os.Setenv(key, value)
-	}
-
-	// Write to ~/.switch_env
-	return a.WriteToShellConfig(name, scheme)
+	return syncEnabledState(state, collectEntryKeys(state.Enabled))
 }
 
 // Greet returns a greeting for the given name
