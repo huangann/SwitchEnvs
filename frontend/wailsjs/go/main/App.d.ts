@@ -16,6 +16,8 @@ export function ExportScheme(arg1:string):Promise<string>;
 
 export function ExportSchemes():Promise<string>;
 
+export function GetAllDisabledVars():Promise<Record<string, Array<string>>>;
+
 export function GetEnabledSchemes():Promise<Array<string>>;
 
 export function GetEnvSchemes():Promise<Record<string, Record<string, string>>>;
@@ -39,3 +41,5 @@ export function SaveFileToPath(arg1:string,arg2:string):Promise<void>;
 export function SetEnvVar(arg1:string,arg2:string):Promise<void>;
 
 export function SetSchemeEnabled(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetVarEnabled(arg1:string,arg2:string,arg3:boolean):Promise<void>;

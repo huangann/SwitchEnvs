@@ -199,6 +199,15 @@ func GetAppliedSchemeFilePath() (string, error) {
 	return filepath.Join(configDir, "applied_scheme.json"), nil
 }
 
+// GetDisabledVarsFilePath returns the path to the disabled vars JSON file
+func GetDisabledVarsFilePath() (string, error) {
+	configDir, err := getConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(configDir, "disabled_vars.json"), nil
+}
+
 // enabledEntry tracks one enabled scheme and the keys it last synced
 type enabledEntry struct {
 	Name string   `json:"name"`
@@ -428,6 +437,116 @@ func (a *App) GetEnabledSchemes() ([]string, error) {
 	return names, nil
 }
 
+// SetVarEnabled enables or disables a single variable inside a scheme;
+// toggling a variable of an enabled scheme resyncs the env at once
+func (a *App) SetVarEnabled(scheme, key string, enabled bool) error {
+	schemes, err := LoadSchemes()
+	if err != nil {
+		return err
+	}
+
+	vars, exists := schemes.Schemes[scheme]
+	if !exists {
+		return fmt.Errorf("scheme '%s' not found", scheme)
+	}
+	if _, exists := vars[key]; !exists {
+		return fmt.Errorf("variable '%s' not found in scheme '%s'", key, scheme)
+	}
+
+	disabled, err := loadDisabledVars()
+	if err != nil {
+		return err
+	}
+
+	list := disabled[scheme]
+	if !enabled {
+		if !containsVar(list, key) {
+			disabled[scheme] = append(list, key)
+		}
+	} else if containsVar(list, key) {
+		disabled[scheme] = removeVar(list, key)
+	}
+
+	if err := saveDisabledVars(disabled); err != nil {
+		return err
+	}
+
+	// A disabled scheme's variable toggle only persists, nothing to sync
+	return a.ReloadCurrentScheme(scheme)
+}
+
+// GetAllDisabledVars returns the disabled variable keys of every scheme
+func (a *App) GetAllDisabledVars() (map[string][]string, error) {
+	return loadDisabledVars()
+}
+
+// loadDisabledVars reads the per-scheme disabled variable keys; a missing file means none
+func loadDisabledVars() (map[string][]string, error) {
+	filePath, err := GetDisabledVarsFilePath()
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string][]string{}, nil
+		}
+		return nil, err
+	}
+
+	var disabled map[string][]string
+	if err := json.Unmarshal(data, &disabled); err != nil {
+		return nil, err
+	}
+
+	if disabled == nil {
+		disabled = map[string][]string{}
+	}
+
+	return disabled, nil
+}
+
+// saveDisabledVars persists the per-scheme disabled variable keys
+func saveDisabledVars(disabled map[string][]string) error {
+	filePath, err := GetDisabledVarsFilePath()
+	if err != nil {
+		return err
+	}
+
+	data, err := json.Marshal(disabled)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(filePath, data, 0644)
+}
+
+// containsVar reports whether the disabled list contains the key
+func containsVar(list []string, key string) bool {
+	for _, item := range list {
+		if item == key {
+			return true
+		}
+	}
+
+	return false
+}
+
+// removeVar drops the key from the disabled list
+func removeVar(list []string, key string) []string {
+	var result []string
+	for _, item := range list {
+		if item == key {
+			continue
+		}
+
+		result = append(result, item)
+	}
+
+	return result
+}
+
 // indexOfEnabled returns the index of a scheme in the enabled list, -1 if absent
 func indexOfEnabled(entries []enabledEntry, name string) int {
 	for i, entry := range entries {
@@ -461,9 +580,19 @@ func syncEnabledState(state *appliedState, prevKeys map[string]bool) error {
 		return err
 	}
 
+	disabled, err := loadDisabledVars()
+	if err != nil {
+		return err
+	}
+
 	union := make(SchemeData)
 	for _, entry := range state.Enabled {
 		for key, value := range schemes.Schemes[entry.Name] {
+			// Disabled variables of an enabled scheme are excluded from the env
+			if containsVar(disabled[entry.Name], key) {
+				continue
+			}
+
 			union[key] = value
 		}
 	}
@@ -488,7 +617,15 @@ func syncEnabledState(state *appliedState, prevKeys map[string]bool) error {
 
 	// Refresh each entry's key record for stale cleanup on the next sync
 	for i := range state.Enabled {
-		state.Enabled[i].Keys = mapKeys(schemes.Schemes[state.Enabled[i].Name])
+		entryKeys := make([]string, 0)
+		for key := range schemes.Schemes[state.Enabled[i].Name] {
+			if containsVar(disabled[state.Enabled[i].Name], key) {
+				continue
+			}
+
+			entryKeys = append(entryKeys, key)
+		}
+		state.Enabled[i].Keys = entryKeys
 	}
 	if err := writeEnabledState(state); err != nil {
 		return err

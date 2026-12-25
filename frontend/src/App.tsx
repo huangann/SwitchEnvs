@@ -24,6 +24,8 @@ import {
   ImportSchemeData,
   ReloadCurrentScheme,
   GetEnabledSchemes,
+  GetAllDisabledVars,
+  SetVarEnabled,
   SaveFileToPath,
   SaveFileDialog,
 } from '../wailsjs/go/main/App';
@@ -35,6 +37,7 @@ function App() {
   const [schemes, setSchemes] = useState<Record<string, Record<string, string>>>({});
   const [selectedScheme, setSelectedScheme] = useState<string>('');
   const [enabledSchemes, setEnabledSchemes] = useState<string[]>([]);
+  const [disabledVars, setDisabledVars] = useState<Record<string, string[]>>({});
   const [newSchemeName, setNewSchemeName] = useState('');
   const [editingVar, setEditingVar] = useState<{ key: string; value: string } | null>(null);
   const [newVarKey, setNewVarKey] = useState('');
@@ -72,6 +75,9 @@ function App() {
       // Load the enabled scheme list
       const enabled = await GetEnabledSchemes();
       setEnabledSchemes(enabled || []);
+      // Load the disabled variable keys of every scheme
+      const disabled = await GetAllDisabledVars();
+      setDisabledVars(disabled || {});
     } catch (err) {
       showMessage('Failed to load schemes');
     }
@@ -79,6 +85,22 @@ function App() {
 
   // Get current scheme's environment variables
   const currentSchemeVars = selectedScheme ? schemes[selectedScheme] || {} : {};
+
+  const isVarDisabled = (scheme: string, key: string) => (disabledVars[scheme] || []).includes(key);
+
+  const handleToggleVar = async (key: string) => {
+    try {
+      const nextEnabled = !isVarDisabled(selectedScheme, key);
+      await SetVarEnabled(selectedScheme, key, nextEnabled);
+      const next = { ...disabledVars };
+      const list = next[selectedScheme] || [];
+      next[selectedScheme] = nextEnabled ? list.filter((k) => k !== key) : [...list, key];
+      setDisabledVars(next);
+      showMessage(nextEnabled ? `Enabled ${key}` : `Disabled ${key}`);
+    } catch (err) {
+      showMessage('Failed to toggle variable');
+    }
+  };
   const envVars: EnvVar[] = Object.entries(currentSchemeVars).map(([key, value]) => ({ key, value }));
 
   // Filter environment variables by search keyword within current scheme
@@ -490,7 +512,7 @@ function App() {
                   
                   <div className="divide-y divide-slate-100">
                       {filteredEnvVars.map((env) => (
-                          <div key={env.key} className="group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm">
+                          <div key={env.key} className={`group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
                                {editingVar?.key === env.key ? (
                                   <>
                                       <div className="col-span-4 font-mono text-slate-700 font-medium">{env.key}</div>
@@ -528,8 +550,15 @@ function App() {
                                       >
                                           {env.value}
                                       </div>
-                                      <div className="col-span-1 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                                          <button 
+                                      <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                          <button
+                                              onClick={() => handleToggleVar(env.key)}
+                                              className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
+                                              title={isVarDisabled(selectedScheme, env.key) ? 'Enable variable' : 'Disable variable'}
+                                          >
+                                              {isVarDisabled(selectedScheme, env.key) ? <Play size={16} /> : <Pause size={16} />}
+                                          </button>
+                                          <button
                                               onClick={() => handleDeleteEnvVar(env.key)}
                                               className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors"
                                               title="Delete variable"
