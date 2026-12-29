@@ -74,6 +74,10 @@ export function SaveFileToPath(arg1, arg2) {
   return window['go']['main']['App']['SaveFileToPath'](arg1, arg2);
 }
 
+export function SaveVar(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SaveVar'](arg1, arg2, arg3, arg4);
+}
+
 export function SetEnvVar(arg1, arg2) {
   return window['go']['main']['App']['SetEnvVar'](arg1, arg2);
 }

@@ -475,6 +475,72 @@ func (a *App) SetVarEnabled(scheme, key string, enabled bool) error {
 	return a.ReloadCurrentScheme(scheme)
 }
 
+// SaveVar updates a variable's key and value inside a scheme, preserving its
+// disabled state; an enabled scheme's registry and shell env resync at once
+func (a *App) SaveVar(scheme, oldKey, newKey, value string) error {
+	schemes, err := LoadSchemes()
+	if err != nil {
+		return err
+	}
+
+	vars, exists := schemes.Schemes[scheme]
+	if !exists {
+		return fmt.Errorf("scheme '%s' not found", scheme)
+	}
+	if _, exists := vars[oldKey]; !exists {
+		return fmt.Errorf("variable '%s' not found in scheme '%s'", oldKey, scheme)
+	}
+
+	newKey = strings.TrimSpace(newKey)
+	if newKey == "" {
+		return fmt.Errorf("variable key cannot be empty")
+	}
+
+	// A rename must not collide with another key in the same scheme
+	if newKey != oldKey {
+		if _, exists := vars[newKey]; exists {
+			return fmt.Errorf("variable '%s' already exists in scheme '%s'", newKey, scheme)
+		}
+	}
+
+	updated := make(SchemeData)
+	for key, val := range vars {
+		if key == oldKey {
+			continue
+		}
+
+		updated[key] = val
+	}
+	updated[newKey] = value
+	schemes.Schemes[scheme] = updated
+	if err := SaveSchemes(schemes); err != nil {
+		return err
+	}
+
+	// Carry the disabled flag over to the renamed key
+	if newKey != oldKey {
+		disabled, err := loadDisabledVars()
+		if err != nil {
+			return err
+		}
+
+		list := disabled[scheme]
+		wasDisabled := containsVar(list, oldKey)
+		list = removeVar(list, oldKey)
+		list = removeVar(list, newKey)
+		if wasDisabled {
+			list = append(list, newKey)
+		}
+		disabled[scheme] = list
+		if err := saveDisabledVars(disabled); err != nil {
+			return err
+		}
+	}
+
+	// Resync the enabled schemes' union
+	return a.ReloadCurrentScheme(scheme)
+}
+
 // GetAllDisabledVars returns the disabled variable keys of every scheme
 func (a *App) GetAllDisabledVars() (map[string][]string, error) {
 	return loadDisabledVars()

@@ -38,6 +38,8 @@ export function SaveFileDialog(arg1:main.DialogOptions):Promise<string>;
 
 export function SaveFileToPath(arg1:string,arg2:string):Promise<void>;
 
+export function SaveVar(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function SetEnvVar(arg1:string,arg2:string):Promise<void>;
 
 export function SetSchemeEnabled(arg1:string,arg2:boolean):Promise<void>;

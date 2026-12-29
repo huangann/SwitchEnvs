@@ -26,6 +26,7 @@ import {
   GetEnabledSchemes,
   GetAllDisabledVars,
   SetVarEnabled,
+  SaveVar,
   SaveFileToPath,
   SaveFileDialog,
 } from '../wailsjs/go/main/App';
@@ -39,7 +40,7 @@ function App() {
   const [enabledSchemes, setEnabledSchemes] = useState<string[]>([]);
   const [disabledVars, setDisabledVars] = useState<Record<string, string[]>>({});
   const [newSchemeName, setNewSchemeName] = useState('');
-  const [editingVar, setEditingVar] = useState<{ key: string; value: string } | null>(null);
+  const [editingVar, setEditingVar] = useState<{ originalKey: string; key: string; value: string } | null>(null);
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarValue, setNewVarValue] = useState('');
   const [showNewVarInput, setShowNewVarInput] = useState(false);
@@ -109,16 +110,22 @@ function App() {
     env.value.toLowerCase().includes(searchKeyword.toLowerCase())
   );
 
-  const handleSetEnvVar = async (key: string, value: string) => {
+  const handleSetEnvVar = async () => {
+    if (!editingVar) return;
+    const key = editingVar.key.trim();
+    if (!key) {
+      showMessage('Variable key cannot be empty');
+      return;
+    }
     try {
-      const updatedSchemes = { ...schemes };
-      if (!updatedSchemes[selectedScheme]) {
-        updatedSchemes[selectedScheme] = {};
+      await SaveVar(selectedScheme, editingVar.originalKey, key, editingVar.value);
+      if (key !== editingVar.originalKey) {
+        const next = { ...disabledVars };
+        const list = next[selectedScheme] || [];
+        next[selectedScheme] = list.map((k) => (k === editingVar.originalKey ? key : k));
+        setDisabledVars(next);
       }
-      updatedSchemes[selectedScheme][key] = value;
-      setSchemes(updatedSchemes);
-      await SaveEnvScheme(selectedScheme, updatedSchemes[selectedScheme]);
-      await ReloadCurrentScheme(selectedScheme);
+      setEditingVar(null);
       showMessage(`Set ${key}`);
       loadSchemes();
     } catch (err) {
@@ -513,21 +520,28 @@ function App() {
                   <div className="divide-y divide-slate-100">
                       {filteredEnvVars.map((env) => (
                           <div key={env.key} className={`group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
-                               {editingVar?.key === env.key ? (
+                               {editingVar?.originalKey === env.key ? (
                                   <>
-                                      <div className="col-span-4 font-mono text-slate-700 font-medium">{env.key}</div>
-                                      <div className="col-span-7 flex gap-2">
+                                      <div className="col-span-4">
+                                          <input
+                                              className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-700 font-medium"
+                                              value={editingVar.key}
+                                              onChange={(e) => setEditingVar({ ...editingVar, key: e.target.value })}
+                                              autoFocus
+                                              onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
+                                          />
+                                      </div>
+                                      <div className="col-span-7">
                                           <input
                                               className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-600"
                                               value={editingVar.value}
                                               onChange={(e) => setEditingVar({ ...editingVar, value: e.target.value })}
-                                              autoFocus
-                                              onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar(env.key, editingVar.value)}
+                                              onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
                                           />
                                       </div>
                                       <div className="col-span-1 flex justify-end gap-1">
-                                          <button 
-                                              onClick={() => { handleSetEnvVar(env.key, editingVar.value); setEditingVar(null); }}
+                                          <button
+                                              onClick={handleSetEnvVar}
                                               className="p-1 text-green-600 hover:bg-green-50 rounded"
                                           >
                                               <Check size={16} />
@@ -542,11 +556,15 @@ function App() {
                                   </>
                                ) : (
                                   <>
-                                      <div className="col-span-4 font-mono font-medium text-slate-700 truncate select-all" title={env.key}>{env.key}</div>
+                                      <div
+                                          className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors"
+                                          title={`${env.key} (click to edit)`}
+                                          onClick={() => setEditingVar({ originalKey: env.key, key: env.key, value: env.value })}
+                                      >{env.key}</div>
                                       <div 
                                           className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all" 
                                           title={env.value}
-                                          onClick={() => setEditingVar({ key: env.key, value: env.value })}
+                                          onClick={() => setEditingVar({ originalKey: env.key, key: env.key, value: env.value })}
                                       >
                                           {env.value}
                                       </div>
