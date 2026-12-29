@@ -30,7 +30,7 @@ import {
   SaveFileToPath,
   SaveFileDialog,
 } from '../wailsjs/go/main/App';
-import { WindowMinimise, Quit } from '../wailsjs/runtime/runtime';
+import { WindowMinimise, WindowToggleMaximise, WindowIsMaximised, Quit } from '../wailsjs/runtime/runtime';
 import type { EnvVar } from './types';
 import { main } from '../wailsjs/go/models';
 
@@ -67,10 +67,25 @@ function App() {
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [exportFilePath, setExportFilePath] = useState('');
   const [exportingScheme, setExportingScheme] = useState<string>('');
+  const [isMaximised, setIsMaximised] = useState(false);
 
   useEffect(() => {
     loadSchemes();
+    WindowIsMaximised().then(setIsMaximised);
   }, []);
+
+  useEffect(() => {
+    const syncMaximised = () => {
+      WindowIsMaximised().then(setIsMaximised);
+    };
+    window.addEventListener('focus', syncMaximised);
+    return () => window.removeEventListener('focus', syncMaximised);
+  }, []);
+
+  const handleToggleMaximise = () => {
+    WindowToggleMaximise();
+    WindowIsMaximised().then(setIsMaximised);
+  };
 
   useEffect(() => {
     setDrafts({});
@@ -428,11 +443,15 @@ function App() {
   return (
     <div className="flex h-screen w-full text-slate-900 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-hidden bg-transparent">
       {/* Main Window Container with rounded corners */}
-      <div className="flex flex-col h-full w-full bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200/50">
+      <div className={`flex flex-col h-full w-full bg-white overflow-hidden ${isMaximised ? '' : 'rounded-2xl shadow-2xl border border-slate-200/50'}`}>
         {/* Custom Title Bar - macOS Style */}
-        <div 
-          className="h-11 bg-white/90 backdrop-blur-2xl border-b border-slate-200/60 flex items-center justify-between pl-20 pr-4 shadow-sm rounded-t-2xl"
+        <div
+          className={`h-11 bg-white/90 backdrop-blur-2xl border-b border-slate-200/60 flex items-center justify-between pl-20 pr-4 shadow-sm ${isMaximised ? '' : 'rounded-t-2xl'}`}
           style={{ '--wails-draggable': 'drag' } as any}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            handleToggleMaximise();
+          }}
         >
           {/* Left side - macOS traffic lights area */}
           <div className="absolute left-6 top-1/2 -translate-y-1/2 flex items-center gap-2" style={{ '--wails-draggable': 'no-drag' } as any}>
@@ -447,9 +466,9 @@ function App() {
               title="Minimize"
             />
             <button
-              className="w-3 h-3 rounded-full bg-green-500 hover:bg-green-600 transition-colors shadow-sm opacity-50 cursor-not-allowed"
-              title="Maximize (not supported)"
-              disabled
+              onClick={() => handleToggleMaximise()}
+              className="w-3 h-3 rounded-full bg-green-500 hover:bg-green-600 transition-colors shadow-sm"
+              title={isMaximised ? 'Restore' : 'Maximize'}
             />
           </div>
           
