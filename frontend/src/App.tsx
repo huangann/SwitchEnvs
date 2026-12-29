@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Plus,
   Trash2,
@@ -40,7 +40,8 @@ function App() {
   const [enabledSchemes, setEnabledSchemes] = useState<string[]>([]);
   const [disabledVars, setDisabledVars] = useState<Record<string, string[]>>({});
   const [newSchemeName, setNewSchemeName] = useState('');
-  const [editingVar, setEditingVar] = useState<{ originalKey: string; key: string; value: string } | null>(null);
+  const [editingVar, setEditingVar] = useState<{ originalKey: string; key: string; value: string; originalValue: string; isNew?: boolean } | null>(null);
+  const editHandledRef = useRef(false);
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarValue, setNewVarValue] = useState('');
   const [showNewVarInput, setShowNewVarInput] = useState(false);
@@ -110,27 +111,71 @@ function App() {
     env.value.toLowerCase().includes(searchKeyword.toLowerCase())
   );
 
+  const openEdit = (env: EnvVar) => {
+    editHandledRef.current = false;
+    setEditingVar({ originalKey: env.key, key: env.key, value: env.value, originalValue: env.value });
+  };
+
+  const openCopyVar = (env: EnvVar) => {
+    let candidate = `${env.key}_copy`;
+    let suffix = 2;
+    while (schemes[selectedScheme]?.[candidate]) {
+      candidate = `${env.key}_copy${suffix++}`;
+    }
+
+    editHandledRef.current = false;
+    setEditingVar({ originalKey: candidate, key: candidate, value: env.value, originalValue: env.value, isNew: true });
+  };
+
+  const cancelEditing = () => {
+    editHandledRef.current = true;
+    setEditingVar(null);
+  };
+
   const handleSetEnvVar = async () => {
-    if (!editingVar) return;
+    if (!editingVar || editHandledRef.current) return;
     const key = editingVar.key.trim();
     if (!key) {
       showMessage('Variable key cannot be empty');
       return;
     }
+
+    editHandledRef.current = true;
     try {
-      await SaveVar(selectedScheme, editingVar.originalKey, key, editingVar.value);
-      if (key !== editingVar.originalKey) {
-        const next = { ...disabledVars };
-        const list = next[selectedScheme] || [];
-        next[selectedScheme] = list.map((k) => (k === editingVar.originalKey ? key : k));
-        setDisabledVars(next);
+      if (editingVar.isNew) {
+        await SaveEnvScheme(selectedScheme, { ...(schemes[selectedScheme] || {}), [key]: editingVar.value });
+        await ReloadCurrentScheme(selectedScheme);
+      } else {
+        await SaveVar(selectedScheme, editingVar.originalKey, key, editingVar.value);
+        if (key !== editingVar.originalKey) {
+          const next = { ...disabledVars };
+          const list = next[selectedScheme] || [];
+          next[selectedScheme] = list.map((k) => (k === editingVar.originalKey ? key : k));
+          setDisabledVars(next);
+        }
       }
+
       setEditingVar(null);
       showMessage(`Set ${key}`);
       loadSchemes();
     } catch (err) {
+      editHandledRef.current = false;
       showMessage('Failed to set variable');
     }
+  };
+
+  const handleEditBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!editingVar || editHandledRef.current) return;
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+
+    // Blur without changes simply cancels editing
+    const key = editingVar.key.trim();
+    if (key === editingVar.originalKey && editingVar.value === editingVar.originalValue) {
+      cancelEditing();
+      return;
+    }
+
+    handleSetEnvVar();
   };
 
   const handleDeleteEnvVar = async (key: string) => {
@@ -285,6 +330,36 @@ function App() {
       showMessage('Failed to add');
     }
   };
+
+  const renderEditRow = () => (
+    <div className="grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm bg-blue-50/30" onBlur={handleEditBlur}>
+        <div className="col-span-4">
+            <input
+                className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-700 font-medium"
+                value={editingVar!.key}
+                onChange={(e) => setEditingVar({ ...editingVar!, key: e.target.value })}
+                autoFocus
+                onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
+            />
+        </div>
+        <div className="col-span-7">
+            <input
+                className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-600"
+                value={editingVar!.value}
+                onChange={(e) => setEditingVar({ ...editingVar!, value: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
+            />
+        </div>
+        <div className="col-span-1 flex justify-end gap-1">
+            <button onClick={handleSetEnvVar} className="p-1 text-green-600 hover:bg-green-50 rounded" title="Save">
+                <Check size={16} />
+            </button>
+            <button onClick={cancelEditing} className="p-1 text-slate-400 hover:bg-slate-100 rounded" title="Cancel">
+                <X size={16} />
+            </button>
+        </div>
+    </div>
+  );
 
   return (
     <div className="flex h-screen w-full text-slate-900 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-hidden bg-transparent">
@@ -518,57 +593,33 @@ function App() {
                   </div>
                   
                   <div className="divide-y divide-slate-100">
+                      {editingVar?.isNew && renderEditRow()}
                       {filteredEnvVars.map((env) => (
-                          <div key={env.key} className={`group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
-                               {editingVar?.originalKey === env.key ? (
-                                  <>
-                                      <div className="col-span-4">
-                                          <input
-                                              className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-700 font-medium"
-                                              value={editingVar.key}
-                                              onChange={(e) => setEditingVar({ ...editingVar, key: e.target.value })}
-                                              autoFocus
-                                              onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
-                                          />
-                                      </div>
-                                      <div className="col-span-7">
-                                          <input
-                                              className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-600"
-                                              value={editingVar.value}
-                                              onChange={(e) => setEditingVar({ ...editingVar, value: e.target.value })}
-                                              onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
-                                          />
-                                      </div>
-                                      <div className="col-span-1 flex justify-end gap-1">
-                                          <button
-                                              onClick={handleSetEnvVar}
-                                              className="p-1 text-green-600 hover:bg-green-50 rounded"
-                                          >
-                                              <Check size={16} />
-                                          </button>
-                                          <button 
-                                              onClick={() => setEditingVar(null)}
-                                              className="p-1 text-slate-400 hover:bg-slate-100 rounded"
-                                          >
-                                              <X size={16} />
-                                          </button>
-                                      </div>
-                                  </>
-                               ) : (
+                          <div key={env.key} className={editingVar && !editingVar.isNew && editingVar.originalKey === env.key
+                              ? 'group'
+                              : `group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
+                               {editingVar && !editingVar.isNew && editingVar.originalKey === env.key ? renderEditRow() : (
                                   <>
                                       <div
                                           className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors"
                                           title={`${env.key} (click to edit)`}
-                                          onClick={() => setEditingVar({ originalKey: env.key, key: env.key, value: env.value })}
+                                          onClick={() => openEdit(env)}
                                       >{env.key}</div>
-                                      <div 
-                                          className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all" 
+                                      <div
+                                          className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all"
                                           title={env.value}
-                                          onClick={() => setEditingVar({ originalKey: env.key, key: env.key, value: env.value })}
+                                          onClick={() => openEdit(env)}
                                       >
                                           {env.value}
                                       </div>
                                       <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                          <button
+                                              onClick={() => openCopyVar(env)}
+                                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                              title="Copy variable"
+                                          >
+                                              <Copy size={16} />
+                                          </button>
                                           <button
                                               onClick={() => handleToggleVar(env.key)}
                                               className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
