@@ -34,16 +34,25 @@ import { WindowMinimise, Quit } from '../wailsjs/runtime/runtime';
 import type { EnvVar } from './types';
 import { main } from '../wailsjs/go/models';
 
+type VarDraft = {
+  originalKey: string;
+  key: string;
+  value: string;
+  originalValue: string;
+  isNew?: boolean;
+  focusField: 'key' | 'value';
+  unsaved: boolean;
+};
+
 function App() {
   const [schemes, setSchemes] = useState<Record<string, Record<string, string>>>({});
   const [selectedScheme, setSelectedScheme] = useState<string>('');
   const [enabledSchemes, setEnabledSchemes] = useState<string[]>([]);
   const [disabledVars, setDisabledVars] = useState<Record<string, string[]>>({});
   const [newSchemeName, setNewSchemeName] = useState('');
-  const [editingVar, setEditingVar] = useState<{ originalKey: string; key: string; value: string; originalValue: string; isNew?: boolean } | null>(null);
-  const [unsavedWarning, setUnsavedWarning] = useState(false);
-  const editHandledRef = useRef(false);
-  const unsavedRef = useRef(false);
+  const [drafts, setDrafts] = useState<Record<string, VarDraft>>({});
+  const handledRef = useRef<Record<string, boolean>>({});
+  const nextNewDraftId = useRef(1);
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarValue, setNewVarValue] = useState('');
   const [showNewVarInput, setShowNewVarInput] = useState(false);
@@ -62,6 +71,11 @@ function App() {
   useEffect(() => {
     loadSchemes();
   }, []);
+
+  useEffect(() => {
+    setDrafts({});
+    handledRef.current = {};
+  }, [selectedScheme]);
 
   const showMessage = (msg: string) => {
     setMessage(msg);
@@ -113,87 +127,105 @@ function App() {
     env.value.toLowerCase().includes(searchKeyword.toLowerCase())
   );
 
-  const openEdit = (env: EnvVar) => {
-    if (unsavedRef.current) {
-      showMessage('Save or discard current changes first');
-      return;
-    }
+  const updateDraft = (id: string, patch: Partial<VarDraft>) => {
+    setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  };
 
-    editHandledRef.current = false;
-    setEditingVar({ originalKey: env.key, key: env.key, value: env.value, originalValue: env.value });
+  const removeDraft = (id: string) => {
+    handledRef.current[id] = true;
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const openEdit = (env: EnvVar, focusField: 'key' | 'value') => {
+    handledRef.current[env.key] = false;
+    setDrafts((prev) => ({
+      ...prev,
+      [env.key]: {
+        originalKey: env.key,
+        key: env.key,
+        value: env.value,
+        originalValue: env.value,
+        focusField,
+        unsaved: false,
+      },
+    }));
   };
 
   const openCopyVar = (env: EnvVar) => {
-    if (unsavedRef.current) {
-      showMessage('Save or discard current changes first');
-      return;
-    }
-
     let candidate = `${env.key}_copy`;
     let suffix = 2;
     while (schemes[selectedScheme]?.[candidate]) {
       candidate = `${env.key}_copy${suffix++}`;
     }
 
-    editHandledRef.current = false;
-    setEditingVar({ originalKey: candidate, key: candidate, value: env.value, originalValue: env.value, isNew: true });
+    const id = `__new__${nextNewDraftId.current++}`;
+    handledRef.current[id] = false;
+    setDrafts((prev) => ({
+      ...prev,
+      [id]: {
+        originalKey: candidate,
+        key: candidate,
+        value: env.value,
+        originalValue: env.value,
+        isNew: true,
+        focusField: 'key',
+        unsaved: false,
+      },
+    }));
   };
 
-  const cancelEditing = () => {
-    editHandledRef.current = true;
-    unsavedRef.current = false;
-    setUnsavedWarning(false);
-    setEditingVar(null);
-  };
-
-  const handleSetEnvVar = async () => {
-    if (!editingVar || editHandledRef.current) return;
-    const key = editingVar.key.trim();
+  const handleSaveDraft = async (id: string) => {
+    const draft = drafts[id];
+    if (!draft || handledRef.current[id]) return;
+    const key = draft.key.trim();
     if (!key) {
       showMessage('Variable key cannot be empty');
       return;
     }
 
-    editHandledRef.current = true;
+    handledRef.current[id] = true;
     try {
-      if (editingVar.isNew) {
-        await SaveEnvScheme(selectedScheme, { ...(schemes[selectedScheme] || {}), [key]: editingVar.value });
+      if (draft.isNew) {
+        const latest = await GetEnvSchemes();
+        await SaveEnvScheme(selectedScheme, { ...(latest[selectedScheme] || {}), [key]: draft.value });
         await ReloadCurrentScheme(selectedScheme);
       } else {
-        await SaveVar(selectedScheme, editingVar.originalKey, key, editingVar.value);
-        if (key !== editingVar.originalKey) {
+        await SaveVar(selectedScheme, draft.originalKey, key, draft.value);
+        if (key !== draft.originalKey) {
           const next = { ...disabledVars };
           const list = next[selectedScheme] || [];
-          next[selectedScheme] = list.map((k) => (k === editingVar.originalKey ? key : k));
+          next[selectedScheme] = list.map((k) => (k === draft.originalKey ? key : k));
           setDisabledVars(next);
         }
       }
 
-      unsavedRef.current = false;
-      setUnsavedWarning(false);
-      setEditingVar(null);
+      removeDraft(id);
       showMessage(`Set ${key}`);
       loadSchemes();
     } catch (err) {
-      editHandledRef.current = false;
+      handledRef.current[id] = false;
       showMessage('Failed to set variable');
     }
   };
 
-  const handleEditBlur = (e: React.FocusEvent<HTMLDivElement>) => {
-    if (!editingVar || editHandledRef.current) return;
+  const handleEditBlur = (id: string, e: React.FocusEvent<HTMLDivElement>) => {
+    const draft = drafts[id];
+    if (!draft || handledRef.current[id]) return;
     if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
 
-    // Blur without changes simply cancels editing
-    const key = editingVar.key.trim();
-    if (key === editingVar.originalKey && editingVar.value === editingVar.originalValue) {
-      cancelEditing();
+    // Blur without changes simply cancels this draft
+    const key = draft.key.trim();
+    if (key === draft.originalKey && draft.value === draft.originalValue) {
+      removeDraft(id);
       return;
     }
 
-    // Keep the edit row open and show a red unsaved warning instead of auto-saving
-    unsavedRef.current = true;
-    setUnsavedWarning(true);
+    // Keep this edit row open and show a red unsaved warning instead of auto-saving
+    updateDraft(id, { unsaved: true });
   };
 
   const handleDeleteEnvVar = async (key: string) => {
@@ -349,38 +381,49 @@ function App() {
     }
   };
 
-  const renderEditRow = () => (
-    <div className={`grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm ${unsavedWarning ? 'bg-red-50/50' : 'bg-blue-50/30'}`} onBlur={handleEditBlur}>
+  const renderEditRow = (id: string) => {
+    const draft = drafts[id];
+    const border = draft.unsaved
+      ? 'border-red-400 focus:ring-red-100'
+      : 'border-blue-300 focus:ring-blue-100';
+
+    return (
+      <div
+        className={`grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm ${draft.unsaved ? 'bg-red-50/50' : 'bg-blue-50/30'}`}
+        onBlur={(e) => handleEditBlur(id, e)}
+      >
         <div className="col-span-4">
-            <input
-                className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-700 font-medium ${unsavedWarning ? 'border-red-400 focus:ring-red-100' : 'border-blue-300 focus:ring-blue-100'}`}
-                value={editingVar!.key}
-                onChange={(e) => setEditingVar({ ...editingVar!, key: e.target.value })}
-                autoFocus
-                onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
-            />
+          <input
+            className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-700 font-medium ${border}`}
+            value={draft.key}
+            onChange={(e) => updateDraft(id, { key: e.target.value })}
+            autoFocus={draft.focusField === 'key'}
+            onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
+          />
         </div>
         <div className="col-span-7">
-            <input
-                className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${unsavedWarning ? 'border-red-400 focus:ring-red-100' : 'border-blue-300 focus:ring-blue-100'}`}
-                value={editingVar!.value}
-                onChange={(e) => setEditingVar({ ...editingVar!, value: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
-            />
-            {unsavedWarning && (
-                <div className="text-xs text-red-500 mt-1">Unsaved changes — click ✓ to save or ✖ to discard</div>
-            )}
+          <input
+            className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${border}`}
+            value={draft.value}
+            onChange={(e) => updateDraft(id, { value: e.target.value })}
+            autoFocus={draft.focusField === 'value'}
+            onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
+          />
+          {draft.unsaved && (
+            <div className="text-xs text-red-500 mt-1">Unsaved changes — click ✓ to save or ✖ to discard</div>
+          )}
         </div>
         <div className="col-span-1 flex justify-end gap-1">
-            <button onClick={handleSetEnvVar} className="p-1 text-green-600 hover:bg-green-50 rounded" title="Save">
-                <Check size={16} />
-            </button>
-            <button onClick={cancelEditing} className="p-1 text-slate-400 hover:bg-slate-100 rounded" title="Cancel">
-                <X size={16} />
-            </button>
+          <button onClick={() => handleSaveDraft(id)} className="p-1 text-green-600 hover:bg-green-50 rounded" title="Save">
+            <Check size={16} />
+          </button>
+          <button onClick={() => removeDraft(id)} className="p-1 text-slate-400 hover:bg-slate-100 rounded" title="Cancel">
+            <X size={16} />
+          </button>
         </div>
-    </div>
-  );
+      </div>
+    );
+  };
 
   return (
     <div className="flex h-screen w-full text-slate-900 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-hidden bg-transparent">
@@ -614,22 +657,22 @@ function App() {
                   </div>
                   
                   <div className="divide-y divide-slate-100">
-                      {editingVar?.isNew && renderEditRow()}
+                      {Object.keys(drafts).filter((id) => drafts[id].isNew).map((id) => renderEditRow(id))}
                       {filteredEnvVars.map((env) => (
-                          <div key={env.key} className={editingVar && !editingVar.isNew && editingVar.originalKey === env.key
+                          <div key={env.key} className={drafts[env.key]
                               ? 'group'
                               : `group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
-                               {editingVar && !editingVar.isNew && editingVar.originalKey === env.key ? renderEditRow() : (
+                               {drafts[env.key] ? renderEditRow(env.key) : (
                                   <>
                                       <div
                                           className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors"
                                           title={`${env.key} (click to edit)`}
-                                          onClick={() => openEdit(env)}
+                                          onClick={() => openEdit(env, 'key')}
                                       >{env.key}</div>
                                       <div
                                           className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all"
                                           title={env.value}
-                                          onClick={() => openEdit(env)}
+                                          onClick={() => openEdit(env, 'value')}
                                       >
                                           {env.value}
                                       </div>
