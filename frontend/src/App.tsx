@@ -41,7 +41,9 @@ function App() {
   const [disabledVars, setDisabledVars] = useState<Record<string, string[]>>({});
   const [newSchemeName, setNewSchemeName] = useState('');
   const [editingVar, setEditingVar] = useState<{ originalKey: string; key: string; value: string; originalValue: string; isNew?: boolean } | null>(null);
+  const [unsavedWarning, setUnsavedWarning] = useState(false);
   const editHandledRef = useRef(false);
+  const unsavedRef = useRef(false);
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarValue, setNewVarValue] = useState('');
   const [showNewVarInput, setShowNewVarInput] = useState(false);
@@ -112,11 +114,21 @@ function App() {
   );
 
   const openEdit = (env: EnvVar) => {
+    if (unsavedRef.current) {
+      showMessage('Save or discard current changes first');
+      return;
+    }
+
     editHandledRef.current = false;
     setEditingVar({ originalKey: env.key, key: env.key, value: env.value, originalValue: env.value });
   };
 
   const openCopyVar = (env: EnvVar) => {
+    if (unsavedRef.current) {
+      showMessage('Save or discard current changes first');
+      return;
+    }
+
     let candidate = `${env.key}_copy`;
     let suffix = 2;
     while (schemes[selectedScheme]?.[candidate]) {
@@ -129,6 +141,8 @@ function App() {
 
   const cancelEditing = () => {
     editHandledRef.current = true;
+    unsavedRef.current = false;
+    setUnsavedWarning(false);
     setEditingVar(null);
   };
 
@@ -155,6 +169,8 @@ function App() {
         }
       }
 
+      unsavedRef.current = false;
+      setUnsavedWarning(false);
       setEditingVar(null);
       showMessage(`Set ${key}`);
       loadSchemes();
@@ -175,7 +191,9 @@ function App() {
       return;
     }
 
-    handleSetEnvVar();
+    // Keep the edit row open and show a red unsaved warning instead of auto-saving
+    unsavedRef.current = true;
+    setUnsavedWarning(true);
   };
 
   const handleDeleteEnvVar = async (key: string) => {
@@ -332,10 +350,10 @@ function App() {
   };
 
   const renderEditRow = () => (
-    <div className="grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm bg-blue-50/30" onBlur={handleEditBlur}>
+    <div className={`grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm ${unsavedWarning ? 'bg-red-50/50' : 'bg-blue-50/30'}`} onBlur={handleEditBlur}>
         <div className="col-span-4">
             <input
-                className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-700 font-medium"
+                className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-700 font-medium ${unsavedWarning ? 'border-red-400 focus:ring-red-100' : 'border-blue-300 focus:ring-blue-100'}`}
                 value={editingVar!.key}
                 onChange={(e) => setEditingVar({ ...editingVar!, key: e.target.value })}
                 autoFocus
@@ -344,11 +362,14 @@ function App() {
         </div>
         <div className="col-span-7">
             <input
-                className="w-full px-2 py-1 bg-white/50 border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-100 font-mono text-slate-600"
+                className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${unsavedWarning ? 'border-red-400 focus:ring-red-100' : 'border-blue-300 focus:ring-blue-100'}`}
                 value={editingVar!.value}
                 onChange={(e) => setEditingVar({ ...editingVar!, value: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && handleSetEnvVar()}
             />
+            {unsavedWarning && (
+                <div className="text-xs text-red-500 mt-1">Unsaved changes — click ✓ to save or ✖ to discard</div>
+            )}
         </div>
         <div className="col-span-1 flex justify-end gap-1">
             <button onClick={handleSetEnvVar} className="p-1 text-green-600 hover:bg-green-50 rounded" title="Save">
