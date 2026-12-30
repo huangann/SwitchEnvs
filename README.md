@@ -15,7 +15,7 @@ This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/Swi
 - **Independent Scheme Switching**: Enable or pause each scheme independently; active schemes stack in enable order, with later schemes winning on duplicate keys
 - **Per-Variable Enable/Disable**: Pause individual variables inside a scheme without deleting them
 - **Editable Keys and Values**: Click either KEY or VALUE to edit; rename a key atomically and keep its disabled state
-- **Sensitive Value Protection**: Values are masked by default per row; click the eye icon to reveal/hide a single value (also applies to the edit input)
+- **Sensitive Value Protection**: Click the eye icon in the Actions column to mask or reveal a single value (also applies to the edit input)
 - **Quick Copy**: Copy a KEY or VALUE directly to the clipboard from any row or search result
 - **Copy Variable**: Duplicate a row with a non-colliding `<key>_copy` name to quickly create a similar entry
 - **Independent Edit Drafts**: Multiple rows can stay in edit mode at once with unsaved changes highlighted in red; nothing is auto-saved

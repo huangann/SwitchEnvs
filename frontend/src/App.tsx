@@ -126,10 +126,10 @@ function App() {
   const isVarDisabled = (scheme: string, key: string) => (disabledVars[scheme] || []).includes(key);
 
   const varRevealId = (scheme: string, key: string) => `${scheme}::${key}`;
-  const isValueRevealed = (scheme: string, key: string) => !!revealedVars[varRevealId(scheme, key)];
+  const isValueRevealed = (scheme: string, key: string) => revealedVars[varRevealId(scheme, key)] !== false;
   const toggleValueReveal = (scheme: string, key: string) => {
     const id = varRevealId(scheme, key);
-    setRevealedVars((prev) => ({ ...prev, [id]: !prev[id] }));
+    setRevealedVars((prev) => ({ ...prev, [id]: prev[id] === false }));
   };
   const copyText = async (text: string, label: string) => {
     try {
@@ -474,7 +474,7 @@ function App() {
         className={`grid grid-cols-12 gap-4 px-6 py-3.5 items-center text-sm ${draft.unsaved ? 'bg-red-50/50' : 'bg-blue-50/30'}`}
         onBlur={(e) => handleEditBlur(id, e)}
       >
-        <div className="col-span-4">
+        <div className="col-span-3">
           <input
             className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-700 font-medium ${border}`}
             value={draft.key}
@@ -484,29 +484,27 @@ function App() {
           />
         </div>
         <div className="col-span-7">
-          <div className="flex items-center gap-1.5">
-            <input
-              type={revealed ? 'text' : 'password'}
-              className={`flex-1 px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${border}`}
-              value={draft.value}
-              onChange={(e) => updateDraft(id, { value: e.target.value })}
-              autoFocus={draft.focusField === 'value'}
-              onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
-            />
-            <button
-              type="button"
-              onClick={() => toggleValueReveal(scheme, draft.originalKey)}
-              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
-              title={revealed ? 'Hide value' : 'Show value'}
-            >
-              {revealed ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
+          <input
+            type={revealed ? 'text' : 'password'}
+            className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${border}`}
+            value={draft.value}
+            onChange={(e) => updateDraft(id, { value: e.target.value })}
+            autoFocus={draft.focusField === 'value'}
+            onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
+          />
           {draft.unsaved && (
             <div className="text-xs text-red-500 mt-1">Unsaved changes — click ✓ to save or ✖ to discard</div>
           )}
         </div>
-        <div className="col-span-1 flex justify-end gap-1">
+        <div className="col-span-2 flex justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => toggleValueReveal(scheme, draft.originalKey)}
+            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+            title={revealed ? 'Hide value' : 'Show value'}
+          >
+            {revealed ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
           <button onClick={() => handleSaveDraft(id)} className="p-1 text-green-600 hover:bg-green-50 rounded" title="Save">
             <Check size={16} />
           </button>
@@ -538,15 +536,15 @@ function App() {
                   </button>
               </div>
               <div className="grid grid-cols-12 gap-4 px-5 py-2 bg-slate-50/30 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <div className="col-span-4">Key</div>
+                  <div className="col-span-3">Key</div>
                   <div className="col-span-7">Value</div>
-                  <div className="col-span-1 text-right">Actions</div>
+                  <div className="col-span-2 text-right">Actions</div>
               </div>
               <div className="divide-y divide-slate-100">
                   {hits.map((hit) => (
                       <div key={hit.key} className={`group grid grid-cols-12 gap-4 px-5 py-3 items-center text-sm hover:bg-slate-50 transition-colors ${hit.disabled ? 'opacity-50' : ''}`}>
                           <div
-                              className={`col-span-4 font-mono font-medium text-slate-700 truncate cursor-pointer hover:text-blue-600 flex items-center gap-1 ${hit.disabled ? 'line-through' : ''}`}
+                              className={`col-span-3 font-mono font-medium text-slate-700 truncate cursor-pointer hover:text-blue-600 flex items-center gap-1 ${hit.disabled ? 'line-through' : ''}`}
                               title={`${hit.key} (click to open in ${scheme})`}
                               onClick={() => jumpToScheme(scheme, hit.key)}
                           >
@@ -570,14 +568,6 @@ function App() {
                               </span>
                               <button
                                   type="button"
-                                  onClick={(e) => { e.stopPropagation(); toggleValueReveal(scheme, hit.key); }}
-                                  className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
-                                  title={isValueRevealed(scheme, hit.key) ? 'Hide value' : 'Show value'}
-                              >
-                                  {isValueRevealed(scheme, hit.key) ? <EyeOff size={14} /> : <Eye size={14} />}
-                              </button>
-                              <button
-                                  type="button"
                                   onClick={(e) => { e.stopPropagation(); copyText(hit.value, 'value'); }}
                                   className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
                                   title="Copy value"
@@ -585,7 +575,14 @@ function App() {
                                   <Copy size={13} />
                               </button>
                           </div>
-                          <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="col-span-2 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button
+                                  onClick={() => toggleValueReveal(scheme, hit.key)}
+                                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md"
+                                  title={isValueRevealed(scheme, hit.key) ? 'Hide value' : 'Show value'}
+                              >
+                                  {isValueRevealed(scheme, hit.key) ? <EyeOff size={16} /> : <Eye size={16} />}
+                              </button>
                               <button
                                   onClick={() => handleToggleVar(scheme, hit.key)}
                                   className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-md"
@@ -881,9 +878,9 @@ function App() {
               {/* Variable List */}
               <div className="bg-white/60 backdrop-blur-xl rounded-xl border border-slate-200/60 shadow-sm overflow-hidden">
                   <div className="grid grid-cols-12 gap-4 px-6 py-3 bg-slate-50/30 border-b border-slate-200/60 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                      <div className="col-span-4">Key</div>
+                      <div className="col-span-3">Key</div>
                       <div className="col-span-7">Value</div>
-                      <div className="col-span-1 text-right">Actions</div>
+                      <div className="col-span-2 text-right">Actions</div>
                   </div>
                   
                   <div className="divide-y divide-slate-100">
@@ -895,7 +892,7 @@ function App() {
                                {drafts[env.key] ? renderEditRow(env.key) : (
                                   <>
                                       <div
-                                          className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors flex items-center gap-1"
+                                          className="col-span-3 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors flex items-center gap-1"
                                           title={`${env.key} (click to edit)`}
                                           onClick={() => openEdit(env, 'key')}
                                       >
@@ -919,14 +916,6 @@ function App() {
                                           </span>
                                           <button
                                               type="button"
-                                              onClick={(e) => { e.stopPropagation(); toggleValueReveal(selectedScheme, env.key); }}
-                                              className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                                              title={isValueRevealed(selectedScheme, env.key) ? 'Hide value' : 'Show value'}
-                                          >
-                                              {isValueRevealed(selectedScheme, env.key) ? <EyeOff size={14} /> : <Eye size={14} />}
-                                          </button>
-                                          <button
-                                              type="button"
                                               onClick={(e) => { e.stopPropagation(); copyText(env.value, 'value'); }}
                                               className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded opacity-0 group-hover:opacity-100 transition-opacity"
                                               title="Copy value"
@@ -934,7 +923,14 @@ function App() {
                                               <Copy size={13} />
                                           </button>
                                       </div>
-                                      <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <div className="col-span-2 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                          <button
+                                              onClick={() => toggleValueReveal(selectedScheme, env.key)}
+                                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                              title={isValueRevealed(selectedScheme, env.key) ? 'Hide value' : 'Show value'}
+                                          >
+                                              {isValueRevealed(selectedScheme, env.key) ? <EyeOff size={16} /> : <Eye size={16} />}
+                                          </button>
                                           <button
                                               onClick={() => openCopyVar(env)}
                                               className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
