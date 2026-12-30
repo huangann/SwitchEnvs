@@ -78,8 +78,8 @@ wails build
 Build for specific platforms:
 
 ```bash
-# macOS ARM64
-wails build -platform darwin/arm64
+# macOS ARM64 (Apple Silicon / M-series) — requires a macOS host
+wails build -platform darwin/arm64 -ldflags "-X main.appVersion=$(date +%Y%m%d)"
 
 # Windows AMD64
 wails build -platform windows/amd64
