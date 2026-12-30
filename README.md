@@ -1,6 +1,8 @@
 # SwitchEnvs
 
-A desktop environment variable management tool built with Wails (Go + React/TypeScript). SwitchEnvs allows you to manage, save, and switch between multiple environment variable configurations with ease.
+A desktop environment variable management tool built with Wails (Go + React/TypeScript). SwitchEnvs lets you manage multiple environment variable schemes, enable any combination of them independently, and sync the resulting variables to the Windows user environment and your shell.
+
+This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/SwitchEnvs).
 
 ## Screenshot
 
@@ -8,19 +10,23 @@ A desktop environment variable management tool built with Wails (Go + React/Type
 
 ## Features
 
-- **Multiple Environment Schemes**: Create, edit, duplicate, and delete environment variable schemes
-- **One-Click Switch**: Quickly switch between different environment configurations
-- **Persistent Storage**: Schemes are saved locally and persist across sessions
-- **Shell Integration**: Automatically updates your shell environment (`~/.switch_env`)
-- **Import/Export**: Share your environment schemes with others
-- **Custom Window**: macOS-style frameless window with transparent background and rounded corners
-- **Auto-Reload**: Changes to the currently applied scheme are immediately reflected
+- **Multiple Environment Schemes**: Create, edit, duplicate, and delete schemes
+- **Independent Scheme Switching**: Enable or pause each scheme independently; active schemes stack in enable order, with later schemes winning on duplicate keys
+- **Per-Variable Enable/Disable**: Pause individual variables inside a scheme without deleting them
+- **Editable Keys and Values**: Click either KEY or VALUE to edit; rename a key atomically and keep its disabled state
+- **Copy Variable**: Duplicate a row with a non-colliding `<key>_copy` name to quickly create a similar entry
+- **Independent Edit Drafts**: Multiple rows can stay in edit mode at once with unsaved changes highlighted in red; nothing is auto-saved
+- **Live Windows Environment Sync**: Writes the enabled union to `HKCU\Environment` and broadcasts `WM_SETTINGCHANGE`, so newly launched processes pick up changes immediately
+- **Shell Integration**: Mirrors the enabled union to `~/.switch_env` and keeps `source ~/.switch_env` in `~/.zshrc`
+- **Portable Data Storage**: Scheme data is stored beside the executable in `.switchenvs/`
+- **Import/Export**: Share schemes as JSON files
+- **Custom Window**: macOS-style frameless window with transparent background, rounded corners, maximize/restore, minimize, and close
 
 ## Tech Stack
 
 - **Backend**: Go with Wails v2
-- **Frontend**: React 18 + TypeScript + Tailwind CSS
-- **Runtime**: Native desktop application
+- **Frontend**: React 18 + TypeScript + Tailwind CSS + Vite
+- **Runtime**: Native desktop application (WebView2 on Windows)
 
 ## Getting Started
 
@@ -28,7 +34,7 @@ A desktop environment variable management tool built with Wails (Go + React/Type
 
 - Go 1.23+
 - Node.js & npm
-- Wails CLI
+- Wails CLI v2
 
 ### Installation
 
@@ -37,7 +43,7 @@ A desktop environment variable management tool built with Wails (Go + React/Type
 go install github.com/wailsapp/wails/v2/cmd/wails@latest
 
 # Clone and setup
-git clone https://github.com/dean2021/SwitchEnvs.git
+git clone https://github.com/huangann/SwitchEnvs.git
 cd SwitchEnvs
 
 # Install frontend dependencies
@@ -55,7 +61,7 @@ Run the application in development mode with hot reload:
 wails dev
 ```
 
-This will start both the Go backend and the React frontend with automatic rebuilding.
+This starts both the Go backend and the React frontend with automatic rebuilding.
 
 ### Building
 
@@ -78,23 +84,43 @@ wails build -platform windows/amd64
 wails build -platform linux/amd64
 ```
 
+On Windows, optionally compress the executable with UPX (requires `upx` in `PATH`):
+
+```bash
+wails build -platform windows/amd64 -upx -upxflags "--best"
+```
+
 ## Usage
 
 ### Creating a Scheme
 
-1. Click "Add Scheme" to create a new environment scheme
-2. Add key-value pairs for your environment variables
-3. Click "Apply" to activate the scheme
+1. Type a name in the **New scheme name...** field in the sidebar and click `+`
+2. Click **Add Variable**, or click a KEY/VALUE cell to edit an existing row
+3. Press `Enter` or click `✓` to save; click `✖` to discard
 
-### Switching Schemes
+### Enabling Schemes and Variables
 
-- Select a scheme from the sidebar
-- Click "Apply" to switch to that environment configuration
+- Click `▶` / `⏸` next to a scheme to enable or pause it independently; multiple schemes can be active at once
+- Click `▶` / `⏸` on a variable row to enable or pause that single variable
+- Enabled schemes are applied in order; when two enabled schemes define the same key, the last enabled one wins
+- Pausing a scheme or variable removes its keys from the synced environment
+
+### Editing Variables
+
+- Clicking KEY focuses the KEY input; clicking VALUE focuses the VALUE input
+- Blurring a row with no changes cancels editing; blurring with changes keeps the row open with a red unsaved warning
+- Different rows can be edited simultaneously without blocking each other
+- Click the copy icon to duplicate a row with a generated `<key>_copy` name
+
+### Window Controls
+
+- Red: close, yellow: minimize, green: maximize/restore
+- Double-click the title bar to toggle maximize/restore
 
 ### Exporting/Importing
 
-- Use the export button to save your schemes as JSON
-- Use the import button to load schemes from a JSON file
+- Use **Export** to save the selected scheme as a JSON file
+- Use **Import** to load a scheme from a JSON file
 
 ## File Structure
 
@@ -102,6 +128,8 @@ wails build -platform linux/amd64
 SwitchEnvs/
 ├── app.go              # Main application logic (Go)
 ├── main.go             # Application entry point
+├── userenv_windows.go  # Windows registry sync and WM_SETTINGCHANGE broadcast
+├── userenv_other.go    # No-op stubs for non-Windows platforms
 ├── wails.json          # Wails configuration
 ├── frontend/           # React frontend
 │   ├── src/
@@ -118,9 +146,10 @@ SwitchEnvs/
 
 | Path | Purpose |
 |------|---------|
-| `~/.switchenvs/schemes.json` | All saved schemes in JSON format |
-| `~/.switchenvs/applied_scheme.json` | Persisted applied scheme name |
-| `~/.switch_env` | Shell script with `export KEY="value"` entries |
+| `<exe_dir>/.switchenvs/schemes.json` | All saved schemes in JSON format |
+| `<exe_dir>/.switchenvs/applied_scheme.json` | Enabled schemes and their synced keys |
+| `<exe_dir>/.switchenvs/disabled_vars.json` | Disabled variable keys per scheme |
+| `~/.switch_env` | Shell script with `export KEY="value"` entries for the enabled union |
 
 ## Architecture
 
@@ -128,29 +157,33 @@ SwitchEnvs/
 
 The Go backend handles:
 - Scheme CRUD operations (Save, Get, Delete, Duplicate)
-- Applying schemes to the system
-- Writing environment variables to shell config
+- Computing the union of enabled schemes while skipping disabled variables
+- Syncing the union to `HKCU\Environment` and broadcasting `WM_SETTINGCHANGE` on Windows
+- Writing the union to `~/.switch_env` and maintaining `source ~/.switch_env` in `~/.zshrc`
 - Import/Export functionality
 
 ### Frontend (React + TypeScript)
 
 The frontend provides:
-- Interactive UI for managing environment schemes
-- Real-time updates when switching schemes
+- Interactive UI for managing schemes and variables
+- Per-row edit drafts and unsaved-change highlighting
 - Import/Export dialogs
-- Custom window controls (minimize, close)
+- Custom window controls (minimize, maximize/restore, close)
+
+## Environment Variables in Windows
+
+SwitchEnvs writes the enabled union to the current user's registry environment (`HKCU\Environment`) and broadcasts `WM_SETTINGCHANGE`. Newly launched applications read the updated values immediately. Already running processes keep the environment snapshot they were started with and must be restarted.
 
 ## Shell Integration
 
-SwitchEnvs writes environment variables to `~/.switch_env` and automatically adds a source command to `~/.zshrc`. To use the environment variables in your terminal:
+SwitchEnvs writes the enabled union to `~/.switch_env` and ensures `~/.zshrc` contains `source ~/.switch_env`. To load the variables in an existing terminal:
 
 ```bash
 source ~/.switch_env
 ```
 
-Or restart your terminal session.
+Or start a new terminal session.
 
 ## License
 
 MIT License
-
