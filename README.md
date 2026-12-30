@@ -22,6 +22,7 @@ This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/Swi
 - **Live Windows Environment Sync**: Writes the enabled union to `HKCU\Environment` and broadcasts `WM_SETTINGCHANGE`, so newly launched processes pick up changes immediately
 - **Shell Integration**: Mirrors the enabled union to `~/.switch_env` and keeps `source ~/.switch_env` in `~/.zshrc`
 - **Portable Data Storage**: Scheme data is stored beside the executable in `.switchenvs/`
+- **Version Display & Auto-Update**: The build date version is shown in the title bar; startup checks GitHub Releases for a newer build and offers one-click download + restart replacement
 - **Import/Export**: Share schemes as JSON files
 - **Custom Window**: macOS-style frameless window with transparent background, rounded corners, maximize/restore, minimize, and close
 
@@ -87,10 +88,10 @@ wails build -platform windows/amd64
 wails build -platform linux/amd64
 ```
 
-On Windows, optionally compress the executable with UPX. Place `upx.exe` in `tools/` (or have `upx` in `PATH`), then run:
+On Windows, optionally compress the executable with UPX. Place `upx.exe` in `tools/` (or have `upx` in `PATH`), then run (inject the build date as the app version, matching the Release tag):
 
 ```bash
-PATH="$PWD/tools:$PATH" wails build -platform windows/amd64 -upx -upxflags "--best"
+PATH="$PWD/tools:$PATH" wails build -platform windows/amd64 -upx -upxflags "--best" -ldflags "-X main.appVersion=$(date +%Y%m%d)"
 ```
 
 ## Usage

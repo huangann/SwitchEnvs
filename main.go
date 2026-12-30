@@ -13,9 +13,13 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// appVersion is injected at build time via -ldflags "-X main.appVersion=YYYYMMDD"
+var appVersion = "dev"
+
 func main() {
 	// Create an instance of the app structure
 	app := NewApp()
+	app.Version = appVersion
 
 	// Create application with options
 	err := wails.Run(&options.App{

@@ -31,6 +31,10 @@ import {
   SaveVar,
   SaveFileToPath,
   SaveFileDialog,
+  GetVersion,
+  CheckUpdate,
+  DownloadUpdate,
+  ApplyUpdate,
 } from '../wailsjs/go/main/App';
 import { WindowMinimise, WindowToggleMaximise, WindowIsMaximised, ClipboardSetText, Quit } from '../wailsjs/runtime/runtime';
 import type { EnvVar } from './types';
@@ -73,10 +77,41 @@ function App() {
   const [exportFilePath, setExportFilePath] = useState('');
   const [exportingScheme, setExportingScheme] = useState<string>('');
   const [isMaximised, setIsMaximised] = useState(false);
+  const [appVersion, setAppVersion] = useState('');
+  const [updateInfo, setUpdateInfo] = useState<{ version: string; downloadUrl: string; htmlUrl: string; size: number; available: boolean } | null>(null);
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'downloading' | 'error'>('idle');
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+
+  const checkForUpdate = async () => {
+    setUpdateState('checking');
+    try {
+      const info = await CheckUpdate();
+      setUpdateInfo(info.available ? info : null);
+      setUpdateDismissed(false);
+      setUpdateState('idle');
+    } catch (err) {
+      setUpdateState('error');
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo) return;
+    setUpdateState('downloading');
+    try {
+      await DownloadUpdate(updateInfo.downloadUrl);
+      await ApplyUpdate();
+      Quit();
+    } catch (err) {
+      setUpdateState('error');
+      showMessage('Update failed — please download manually');
+    }
+  };
 
   useEffect(() => {
     loadSchemes();
     WindowIsMaximised().then(setIsMaximised);
+    GetVersion().then(setAppVersion);
+    checkForUpdate();
   }, []);
 
   useEffect(() => {
@@ -669,8 +704,16 @@ function App() {
             </div>
           </div>
           
-          {/* Right side - placeholder for symmetry */}
-          <div className="w-20"></div>
+          {/* Right side - version / manual update check */}
+          <div className="w-20 flex justify-end" style={{ '--wails-draggable': 'no-drag' } as any}>
+              <button
+                  onClick={checkForUpdate}
+                  className="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 text-[11px] font-mono text-slate-500 hover:text-blue-700 transition-colors"
+                  title={updateState === 'checking' ? 'Checking for updates...' : 'Check for updates'}
+              >
+                  v{appVersion || '...'}
+              </button>
+          </div>
         </div>
 
         {/* Global Search Bar - Ctrl+F to toggle, spans sidebar and main content */}
@@ -700,6 +743,30 @@ function App() {
                     <span className="font-mono text-[10px] text-slate-400">Ctrl+F</span>
                     <X size={16} />
                 </button>
+            </div>
+        )}
+
+        {/* Update Banner */}
+        {updateInfo && !updateDismissed && (
+            <div className="bg-blue-50 border-b border-blue-200 px-6 py-2.5 flex items-center justify-between gap-3 shrink-0">
+                <span className="text-xs text-blue-800">
+                    New version <b>v{updateInfo.version}</b> is available — click Update to download and restart automatically.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        onClick={handleInstallUpdate}
+                        disabled={updateState === 'downloading'}
+                        className="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-60 transition-colors"
+                    >
+                        {updateState === 'downloading' ? 'Downloading...' : 'Update now'}
+                    </button>
+                    <button
+                        onClick={() => setUpdateDismissed(true)}
+                        className="px-2.5 py-1 rounded-md text-blue-700 hover:bg-blue-100 text-xs font-medium transition-colors"
+                    >
+                        Later
+                    </button>
+                </div>
             </div>
         )}
 

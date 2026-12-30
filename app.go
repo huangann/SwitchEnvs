@@ -14,7 +14,8 @@ import (
 
 // App struct
 type App struct {
-	ctx context.Context
+	ctx     context.Context
+	Version string
 }
 
 // SchemeData represents a single environment scheme
@@ -34,6 +35,11 @@ func NewApp() *App {
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+}
+
+// GetVersion returns the build date version injected at compile time
+func (a *App) GetVersion() string {
+	return a.Version
 }
 
 // GetEnvVars returns all environment variables from ~/.switch_env
