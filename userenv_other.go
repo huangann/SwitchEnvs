@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 // Non-Windows stubs: user-level registry env sync is Windows-only.
 //

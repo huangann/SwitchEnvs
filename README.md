@@ -133,7 +133,8 @@ SwitchEnvs/
 ├── app.go              # Main application logic (Go)
 ├── main.go             # Application entry point
 ├── userenv_windows.go  # Windows registry sync and WM_SETTINGCHANGE broadcast
-├── userenv_other.go    # No-op stubs for non-Windows platforms
+├── userenv_darwin.go   # macOS launchctl setenv/unsetenv session sync
+├── userenv_other.go    # No-op stubs for other platforms
 ├── wails.json          # Wails configuration
 ├── frontend/           # React frontend
 │   ├── src/
@@ -178,6 +179,10 @@ The frontend provides:
 ## Environment Variables in Windows
 
 SwitchEnvs writes the enabled union to the current user's registry environment (`HKCU\Environment`) and broadcasts `WM_SETTINGCHANGE`. Newly launched applications read the updated values immediately. Already running processes keep the environment snapshot they were started with and must be restarted.
+
+## Environment Variables in macOS
+
+SwitchEnvs exports the enabled union into the current login session via `launchctl setenv` / `launchctl unsetenv`, so newly launched GUI apps and terminals inherit the values immediately. `launchctl` is session-scoped and resets on reboot; `~/.switch_env` (sourced by `~/.zshrc`) provides terminal persistence. Already running processes still need a restart.
 
 ## Shell Integration
 
