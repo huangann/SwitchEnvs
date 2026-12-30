@@ -10,7 +10,9 @@ import {
   Upload,
   Terminal,
   Check,
-  X
+  X,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import {
   GetEnvSchemes,
@@ -30,7 +32,7 @@ import {
   SaveFileToPath,
   SaveFileDialog,
 } from '../wailsjs/go/main/App';
-import { WindowMinimise, WindowToggleMaximise, WindowIsMaximised, Quit } from '../wailsjs/runtime/runtime';
+import { WindowMinimise, WindowToggleMaximise, WindowIsMaximised, ClipboardSetText, Quit } from '../wailsjs/runtime/runtime';
 import type { EnvVar } from './types';
 import { main } from '../wailsjs/go/models';
 
@@ -59,6 +61,7 @@ function App() {
   const [message, setMessage] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchScope, setSearchScope] = useState<'all' | 'current'>('all');
+  const [revealedVars, setRevealedVars] = useState<Record<string, boolean>>({});
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
   const [duplicatingScheme, setDuplicatingScheme] = useState<string>('');
   const [duplicateNewName, setDuplicateNewName] = useState('');
@@ -121,6 +124,21 @@ function App() {
   const currentSchemeVars = selectedScheme ? schemes[selectedScheme] || {} : {};
 
   const isVarDisabled = (scheme: string, key: string) => (disabledVars[scheme] || []).includes(key);
+
+  const varRevealId = (scheme: string, key: string) => `${scheme}::${key}`;
+  const isValueRevealed = (scheme: string, key: string) => !!revealedVars[varRevealId(scheme, key)];
+  const toggleValueReveal = (scheme: string, key: string) => {
+    const id = varRevealId(scheme, key);
+    setRevealedVars((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+  const copyText = async (text: string, label: string) => {
+    try {
+      await ClipboardSetText(text);
+      showMessage(`Copied ${label}`);
+    } catch (err) {
+      showMessage('Failed to copy');
+    }
+  };
 
   const handleToggleVar = async (scheme: string, key: string) => {
     try {
@@ -444,8 +462,9 @@ function App() {
     }
   };
 
-  const renderEditRow = (id: string) => {
+  const renderEditRow = (id: string, scheme: string = selectedScheme) => {
     const draft = drafts[id];
+    const revealed = isValueRevealed(scheme, draft.originalKey);
     const border = draft.unsaved
       ? 'border-red-400 focus:ring-red-100'
       : 'border-blue-300 focus:ring-blue-100';
@@ -465,13 +484,24 @@ function App() {
           />
         </div>
         <div className="col-span-7">
-          <input
-            className={`w-full px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${border}`}
-            value={draft.value}
-            onChange={(e) => updateDraft(id, { value: e.target.value })}
-            autoFocus={draft.focusField === 'value'}
-            onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              type={revealed ? 'text' : 'password'}
+              className={`flex-1 px-2 py-1 bg-white/50 border rounded focus:outline-none focus:ring-2 font-mono text-slate-600 ${border}`}
+              value={draft.value}
+              onChange={(e) => updateDraft(id, { value: e.target.value })}
+              autoFocus={draft.focusField === 'value'}
+              onKeyDown={(e) => e.key === 'Enter' && handleSaveDraft(id)}
+            />
+            <button
+              type="button"
+              onClick={() => toggleValueReveal(scheme, draft.originalKey)}
+              className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+              title={revealed ? 'Hide value' : 'Show value'}
+            >
+              {revealed ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
           {draft.unsaved && (
             <div className="text-xs text-red-500 mt-1">Unsaved changes — click ✓ to save or ✖ to discard</div>
           )}
@@ -516,18 +546,44 @@ function App() {
                   {hits.map((hit) => (
                       <div key={hit.key} className={`group grid grid-cols-12 gap-4 px-5 py-3 items-center text-sm hover:bg-slate-50 transition-colors ${hit.disabled ? 'opacity-50' : ''}`}>
                           <div
-                              className={`col-span-4 font-mono font-medium text-slate-700 truncate cursor-pointer hover:text-blue-600 ${hit.disabled ? 'line-through' : ''}`}
+                              className={`col-span-4 font-mono font-medium text-slate-700 truncate cursor-pointer hover:text-blue-600 flex items-center gap-1 ${hit.disabled ? 'line-through' : ''}`}
                               title={`${hit.key} (click to open in ${scheme})`}
                               onClick={() => jumpToScheme(scheme, hit.key)}
                           >
-                              {highlightMatch(hit.key, searchKeyword)}
+                              <span className="truncate">{highlightMatch(hit.key, searchKeyword)}</span>
+                              <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); copyText(hit.key, 'key'); }}
+                                  className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+                                  title="Copy key"
+                              >
+                                  <Copy size={13} />
+                              </button>
                           </div>
                           <div
-                              className="col-span-7 font-mono text-slate-600 truncate cursor-pointer hover:text-blue-600"
-                              title={`${hit.value} (click to open in ${scheme})`}
+                              className="col-span-7 font-mono text-slate-600 truncate cursor-pointer hover:text-blue-600 flex items-center gap-1"
+                              title={isValueRevealed(scheme, hit.key) ? hit.value : 'Hidden value (click to open in its scheme)'}
                               onClick={() => jumpToScheme(scheme, hit.key)}
                           >
-                              {highlightMatch(hit.value, searchKeyword)}
+                              <span className={`truncate ${isValueRevealed(scheme, hit.key) ? '' : 'tracking-widest text-slate-400'}`}>
+                                  {isValueRevealed(scheme, hit.key) ? highlightMatch(hit.value, searchKeyword) : '••••••••'}
+                              </span>
+                              <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); toggleValueReveal(scheme, hit.key); }}
+                                  className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+                                  title={isValueRevealed(scheme, hit.key) ? 'Hide value' : 'Show value'}
+                              >
+                                  {isValueRevealed(scheme, hit.key) ? <EyeOff size={14} /> : <Eye size={14} />}
+                              </button>
+                              <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); copyText(hit.value, 'value'); }}
+                                  className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
+                                  title="Copy value"
+                              >
+                                  <Copy size={13} />
+                              </button>
                           </div>
                           <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                               <button
@@ -750,7 +806,7 @@ function App() {
                    )}
               </div>
               
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                    <button 
                       onClick={handleExport}
                       className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors border border-transparent hover:border-slate-200"
@@ -763,25 +819,24 @@ function App() {
                       Import
                       <input type="file" accept=".json" onChange={handleImport} className="hidden" />
                    </label>
+                   <button
+                      onClick={() => setShowNewVarInput(true)}
+                      disabled={!selectedScheme}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm transition-all hover:shadow-md active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                   >
+                      <Plus size={16} />
+                      Add Variable
+                   </button>
               </div>
           </header>
-  
-          {/* Toolbar */}
-          <div className="px-6 py-4 flex items-center justify-between gap-4 min-h-[68px]">
-              {isSearching ? (
+
+          {isSearching && (
+              <div className="px-6 py-3 bg-slate-50/60 border-b border-slate-100">
                   <span className="text-xs text-slate-500">
                       Searching {searchScope === 'all' ? `all ${Object.keys(schemes).length} schemes` : `scheme "${selectedScheme}"`} (including disabled variables) · Click <b>Open</b> or <b>Go to</b> to edit in its scheme
                   </span>
-              ) : (
-                  <button
-                      onClick={() => setShowNewVarInput(true)}
-                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm transition-all hover:shadow-md active:scale-95"
-                  >
-                      <Plus size={18} />
-                      Add Variable
-                  </button>
-              )}
-          </div>
+              </div>
+          )}
   
           {/* Content Area */}
           <div className="flex-1 overflow-y-auto px-6 pb-6">
@@ -840,16 +895,44 @@ function App() {
                                {drafts[env.key] ? renderEditRow(env.key) : (
                                   <>
                                       <div
-                                          className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors"
+                                          className="col-span-4 font-mono font-medium text-slate-700 truncate cursor-text select-all hover:text-blue-600 transition-colors flex items-center gap-1"
                                           title={`${env.key} (click to edit)`}
                                           onClick={() => openEdit(env, 'key')}
-                                      >{env.key}</div>
+                                      >
+                                          <span className="truncate">{env.key}</span>
+                                          <button
+                                              type="button"
+                                              onClick={(e) => { e.stopPropagation(); copyText(env.key, 'key'); }}
+                                              className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                              title="Copy key"
+                                          >
+                                              <Copy size={13} />
+                                          </button>
+                                      </div>
                                       <div
-                                          className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all"
-                                          title={env.value}
+                                          className="col-span-7 font-mono text-slate-600 truncate cursor-text select-all flex items-center gap-1"
+                                          title={isValueRevealed(selectedScheme, env.key) ? env.value : 'Hidden value (click to edit)'}
                                           onClick={() => openEdit(env, 'value')}
                                       >
-                                          {env.value}
+                                          <span className={`truncate ${isValueRevealed(selectedScheme, env.key) ? '' : 'tracking-widest text-slate-400'}`}>
+                                              {isValueRevealed(selectedScheme, env.key) ? env.value : '••••••••'}
+                                          </span>
+                                          <button
+                                              type="button"
+                                              onClick={(e) => { e.stopPropagation(); toggleValueReveal(selectedScheme, env.key); }}
+                                              className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                              title={isValueRevealed(selectedScheme, env.key) ? 'Hide value' : 'Show value'}
+                                          >
+                                              {isValueRevealed(selectedScheme, env.key) ? <EyeOff size={14} /> : <Eye size={14} />}
+                                          </button>
+                                          <button
+                                              type="button"
+                                              onClick={(e) => { e.stopPropagation(); copyText(env.value, 'value'); }}
+                                              className="shrink-0 p-0.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                              title="Copy value"
+                                          >
+                                              <Copy size={13} />
+                                          </button>
                                       </div>
                                       <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                                           <button
