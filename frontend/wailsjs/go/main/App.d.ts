@@ -4,11 +4,17 @@ import {main} from '../models';
 
 export function AddEnvVarToSwitchEnv(arg1:string,arg2:string):Promise<void>;
 
+export function ApplyUpdate():Promise<void>;
+
+export function CheckUpdate():Promise<main.updateInfo>;
+
 export function DeleteEnvScheme(arg1:string):Promise<void>;
 
 export function DeleteEnvVar(arg1:string):Promise<void>;
 
 export function DeleteEnvVarFromSwitchEnv(arg1:string):Promise<void>;
+
+export function DownloadUpdate(arg1:string):Promise<void>;
 
 export function DuplicateEnvScheme(arg1:string,arg2:string):Promise<void>;
 
@@ -23,6 +29,8 @@ export function GetEnabledSchemes():Promise<Array<string>>;
 export function GetEnvSchemes():Promise<Record<string, Record<string, string>>>;
 
 export function GetEnvVars():Promise<Record<string, string>>;
+
+export function GetVersion():Promise<string>;
 
 export function Greet(arg1:string):Promise<string>;
 

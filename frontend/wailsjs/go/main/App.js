@@ -6,6 +6,14 @@ export function AddEnvVarToSwitchEnv(arg1, arg2) {
   return window['go']['main']['App']['AddEnvVarToSwitchEnv'](arg1, arg2);
 }
 
+export function ApplyUpdate() {
+  return window['go']['main']['App']['ApplyUpdate']();
+}
+
+export function CheckUpdate() {
+  return window['go']['main']['App']['CheckUpdate']();
+}
+
 export function DeleteEnvScheme(arg1) {
   return window['go']['main']['App']['DeleteEnvScheme'](arg1);
 }
@@ -16,6 +24,10 @@ export function DeleteEnvVar(arg1) {
 
 export function DeleteEnvVarFromSwitchEnv(arg1) {
   return window['go']['main']['App']['DeleteEnvVarFromSwitchEnv'](arg1);
+}
+
+export function DownloadUpdate(arg1) {
+  return window['go']['main']['App']['DownloadUpdate'](arg1);
 }
 
 export function DuplicateEnvScheme(arg1, arg2) {
@@ -44,6 +56,10 @@ export function GetEnvSchemes() {
 
 export function GetEnvVars() {
   return window['go']['main']['App']['GetEnvVars']();
+}
+
+export function GetVersion() {
+  return window['go']['main']['App']['GetVersion']();
 }
 
 export function Greet(arg1) {

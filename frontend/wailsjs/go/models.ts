@@ -53,6 +53,26 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class updateInfo {
+	    version: string;
+	    downloadUrl: string;
+	    htmlUrl: string;
+	    size: number;
+	    available: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new updateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.downloadUrl = source["downloadUrl"];
+	        this.htmlUrl = source["htmlUrl"];
+	        this.size = source["size"];
+	        this.available = source["available"];
+	    }
+	}
 
 }
 
