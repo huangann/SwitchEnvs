@@ -153,6 +153,7 @@ SwitchEnvs/
 | `<exe_dir>/.switchenvs/schemes.json` | All saved schemes in JSON format |
 | `<exe_dir>/.switchenvs/applied_scheme.json` | Enabled schemes and their synced keys |
 | `<exe_dir>/.switchenvs/disabled_vars.json` | Disabled variable keys per scheme |
+| `<exe_dir>/.switchenvs/hidden_vars.json` | Masked variable keys per scheme |
 | `~/.switch_env` | Shell script with `export KEY="value"` entries for the enabled union |
 
 ## Architecture

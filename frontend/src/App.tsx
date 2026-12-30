@@ -27,7 +27,9 @@ import {
   ReloadCurrentScheme,
   GetEnabledSchemes,
   GetAllDisabledVars,
+  GetAllHiddenVars,
   SetVarEnabled,
+  SetVarHidden,
   SaveVar,
   SaveFileToPath,
   SaveFileDialog,
@@ -66,7 +68,7 @@ function App() {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [revealedVars, setRevealedVars] = useState<Record<string, boolean>>({});
+  const [hiddenVars, setHiddenVars] = useState<Record<string, string[]>>({});
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
   const [duplicatingScheme, setDuplicatingScheme] = useState<string>('');
   const [duplicateNewName, setDuplicateNewName] = useState('');
@@ -167,6 +169,9 @@ function App() {
       // Load the disabled variable keys of every scheme
       const disabled = await GetAllDisabledVars();
       setDisabledVars(disabled || {});
+      // Load the masked variable keys of every scheme
+      const hidden = await GetAllHiddenVars();
+      setHiddenVars(hidden || {});
     } catch (err) {
       showMessage('Failed to load schemes');
     }
@@ -177,11 +182,18 @@ function App() {
 
   const isVarDisabled = (scheme: string, key: string) => (disabledVars[scheme] || []).includes(key);
 
-  const varRevealId = (scheme: string, key: string) => `${scheme}::${key}`;
-  const isValueRevealed = (scheme: string, key: string) => revealedVars[varRevealId(scheme, key)] !== false;
-  const toggleValueReveal = (scheme: string, key: string) => {
-    const id = varRevealId(scheme, key);
-    setRevealedVars((prev) => ({ ...prev, [id]: prev[id] === false }));
+  const isValueRevealed = (scheme: string, key: string) => !(hiddenVars[scheme] || []).includes(key);
+  const toggleValueReveal = async (scheme: string, key: string) => {
+    const revealed = isValueRevealed(scheme, key);
+    try {
+      await SetVarHidden(scheme, key, revealed);
+      const next = { ...hiddenVars };
+      const list = next[scheme] || [];
+      next[scheme] = revealed ? [...list, key] : list.filter((k) => k !== key);
+      setHiddenVars(next);
+    } catch (err) {
+      showMessage('Failed to update value visibility');
+    }
   };
   const copyText = async (text: string, label: string) => {
     try {
@@ -332,6 +344,10 @@ function App() {
           const list = next[selectedScheme] || [];
           next[selectedScheme] = list.map((k) => (k === draft.originalKey ? key : k));
           setDisabledVars(next);
+          const nextHidden = { ...hiddenVars };
+          const hList = nextHidden[selectedScheme] || [];
+          nextHidden[selectedScheme] = hList.map((k) => (k === draft.originalKey ? key : k));
+          setHiddenVars(nextHidden);
         }
       }
 

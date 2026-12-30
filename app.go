@@ -371,7 +371,10 @@ func (a *App) DeleteEnvScheme(name string) error {
 	}
 
 	delete(schemes.Schemes, name)
-	return SaveSchemes(schemes)
+	if err := SaveSchemes(schemes); err != nil {
+		return err
+	}
+	return removeHiddenScheme(name)
 }
 
 // DuplicateEnvScheme duplicates a scheme with a new name
@@ -539,6 +542,9 @@ func (a *App) SaveVar(scheme, oldKey, newKey, value string) error {
 		}
 		disabled[scheme] = list
 		if err := saveDisabledVars(disabled); err != nil {
+			return err
+		}
+		if err := migrateHiddenVarKey(scheme, oldKey, newKey); err != nil {
 			return err
 		}
 	}

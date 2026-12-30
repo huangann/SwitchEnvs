@@ -46,6 +46,10 @@ export function GetAllDisabledVars() {
   return window['go']['main']['App']['GetAllDisabledVars']();
 }
 
+export function GetAllHiddenVars() {
+  return window['go']['main']['App']['GetAllHiddenVars']();
+}
+
 export function GetEnabledSchemes() {
   return window['go']['main']['App']['GetEnabledSchemes']();
 }
@@ -104,4 +108,8 @@ export function SetSchemeEnabled(arg1, arg2) {
 
 export function SetVarEnabled(arg1, arg2, arg3) {
   return window['go']['main']['App']['SetVarEnabled'](arg1, arg2, arg3);
+}
+
+export function SetVarHidden(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetVarHidden'](arg1, arg2, arg3);
 }
