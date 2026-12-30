@@ -84,10 +84,10 @@ wails build -platform windows/amd64
 wails build -platform linux/amd64
 ```
 
-On Windows, optionally compress the executable with UPX (requires `upx` in `PATH`):
+On Windows, optionally compress the executable with UPX. Place `upx.exe` in `tools/` (or have `upx` in `PATH`), then run:
 
 ```bash
-wails build -platform windows/amd64 -upx -upxflags "--best"
+PATH="$PWD/tools:$PATH" wails build -platform windows/amd64 -upx -upxflags "--best"
 ```
 
 ## Usage
