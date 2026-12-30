@@ -11,7 +11,7 @@ This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/Swi
 ## Features
 
 - **Multiple Environment Schemes**: Create, edit, duplicate, and delete schemes
-- **Global Cross-Scheme Search**: Search variable keys and values across all schemes from a dedicated top search bar, with grouped hits, match highlighting, and one-click navigation to the owning scheme
+- **Global Cross-Scheme Search**: Press `Ctrl+F` to toggle the top search bar, search variable keys and values across all schemes with grouped hits, match highlighting, and one-click navigation to the owning scheme
 - **Independent Scheme Switching**: Enable or pause each scheme independently; active schemes stack in enable order, with later schemes winning on duplicate keys
 - **Per-Variable Enable/Disable**: Pause individual variables inside a scheme without deleting them
 - **Editable Keys and Values**: Click either KEY or VALUE to edit; rename a key atomically and keep its disabled state

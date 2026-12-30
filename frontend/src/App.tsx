@@ -60,7 +60,8 @@ function App() {
   const [showNewVarInput, setShowNewVarInput] = useState(false);
   const [message, setMessage] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [searchScope, setSearchScope] = useState<'all' | 'current'>('all');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [revealedVars, setRevealedVars] = useState<Record<string, boolean>>({});
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
   const [duplicatingScheme, setDuplicatingScheme] = useState<string>('');
@@ -95,6 +96,22 @@ function App() {
     setDrafts({});
     handledRef.current = {};
   }, [selectedScheme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+        setSearchKeyword('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
 
   const showMessage = (msg: string) => {
     setMessage(msg);
@@ -161,13 +178,12 @@ function App() {
     env.value.toLowerCase().includes(searchKeyword.toLowerCase())
   );
 
-  const isSearching = searchKeyword.trim().length > 0;
+  const isSearching = searchOpen && searchKeyword.trim().length > 0;
 
   const searchGroups = useMemo(() => {
     const kw = searchKeyword.trim().toLowerCase();
     if (!kw) return [];
-    const sources = searchScope === 'all' ? Object.keys(schemes) : (selectedScheme ? [selectedScheme] : []);
-    return sources
+    return Object.keys(schemes)
       .map((scheme) => ({
         scheme,
         hits: Object.entries(schemes[scheme] || {})
@@ -175,7 +191,7 @@ function App() {
           .map(([key, value]) => ({ key, value, disabled: isVarDisabled(scheme, key) })),
       }))
       .filter((group) => group.hits.length > 0);
-  }, [schemes, disabledVars, searchKeyword, searchScope, selectedScheme]);
+  }, [schemes, disabledVars, searchKeyword]);
 
   const searchHitCount = searchGroups.reduce((sum, group) => sum + group.hits.length, 0);
 
@@ -657,41 +673,35 @@ function App() {
           <div className="w-20"></div>
         </div>
 
-        {/* Global Search Bar - spans sidebar and main content */}
-        <div className="h-14 bg-blue-50/40 border-b border-blue-100 px-6 flex items-center gap-3 shrink-0">
-          <button
-            onClick={() => setSearchScope(searchScope === 'all' ? 'current' : 'all')}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-100/70 text-blue-700 text-xs font-bold whitespace-nowrap hover:bg-blue-100 transition-colors"
-            title="Toggle search scope"
-          >
-            {searchScope === 'all' ? 'All Schemes' : selectedScheme || 'Current Scheme'}
-            <span className="text-blue-400 text-[10px]">▾</span>
-          </button>
-          <div className="relative flex-1 max-w-xl">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-            <input
-              type="text"
-              placeholder="Search variables across all schemes..."
-              value={searchKeyword}
-              onChange={(e) => setSearchKeyword(e.target.value)}
-              className="w-full pl-10 pr-9 py-2 bg-white border border-blue-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all shadow-sm"
-            />
-            {isSearching && (
-              <button
-                onClick={() => setSearchKeyword('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                title="Clear search"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-          {isSearching && (
-              <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold whitespace-nowrap">
-                  {searchHitCount} hits / {searchGroups.length} {searchGroups.length === 1 ? 'scheme' : 'schemes'}
-              </span>
-          )}
-        </div>
+        {/* Global Search Bar - Ctrl+F to toggle, spans sidebar and main content */}
+        {searchOpen && (
+            <div className="h-14 bg-blue-50/40 border-b border-blue-100 px-6 flex items-center gap-3 shrink-0">
+                <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input
+                        ref={searchInputRef}
+                        type="text"
+                        placeholder="Search variables across all schemes..."
+                        value={searchKeyword}
+                        onChange={(e) => setSearchKeyword(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2 bg-white border border-blue-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all shadow-sm"
+                    />
+                </div>
+                {isSearching && (
+                    <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold whitespace-nowrap">
+                        {searchHitCount} hits / {searchGroups.length} {searchGroups.length === 1 ? 'scheme' : 'schemes'}
+                    </span>
+                )}
+                <button
+                    onClick={() => { setSearchOpen(false); setSearchKeyword(''); }}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-slate-500 hover:text-slate-800 hover:bg-blue-100/70 rounded-lg text-xs transition-colors whitespace-nowrap"
+                    title="Close search (Ctrl+F)"
+                >
+                    <span className="font-mono text-[10px] text-slate-400">Ctrl+F</span>
+                    <X size={16} />
+                </button>
+            </div>
+        )}
 
         {/* Content Area */}
         <div className="flex flex-1 overflow-hidden">
@@ -790,7 +800,7 @@ function App() {
                    </h2>
                    {isSearching ? (
                        <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold border border-blue-200">
-                          {searchScope === 'all' ? 'All Schemes' : (selectedScheme || 'Current Scheme')}
+                          All Schemes
                        </span>
                    ) : selectedScheme && enabledSchemes.includes(selectedScheme) && (
                        <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-bold border border-green-200 flex items-center gap-1.5">
@@ -830,7 +840,7 @@ function App() {
           {isSearching && (
               <div className="px-6 py-3 bg-slate-50/60 border-b border-slate-100">
                   <span className="text-xs text-slate-500">
-                      Searching {searchScope === 'all' ? `all ${Object.keys(schemes).length} schemes` : `scheme "${selectedScheme}"`} (including disabled variables) · Click <b>Open</b> or <b>Go to</b> to edit in its scheme
+                      Searching all {Object.keys(schemes).length} schemes (including disabled variables) · Click <b>Open</b> or <b>Go to</b> to edit in its scheme
                   </span>
               </div>
           )}
