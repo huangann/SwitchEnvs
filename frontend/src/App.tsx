@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Plus,
   Trash2,
@@ -58,6 +58,7 @@ function App() {
   const [showNewVarInput, setShowNewVarInput] = useState(false);
   const [message, setMessage] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchScope, setSearchScope] = useState<'all' | 'current'>('all');
   const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
   const [duplicatingScheme, setDuplicatingScheme] = useState<string>('');
   const [duplicateNewName, setDuplicateNewName] = useState('');
@@ -121,13 +122,13 @@ function App() {
 
   const isVarDisabled = (scheme: string, key: string) => (disabledVars[scheme] || []).includes(key);
 
-  const handleToggleVar = async (key: string) => {
+  const handleToggleVar = async (scheme: string, key: string) => {
     try {
-      const nextEnabled = !isVarDisabled(selectedScheme, key);
-      await SetVarEnabled(selectedScheme, key, nextEnabled);
+      const nextEnabled = !isVarDisabled(scheme, key);
+      await SetVarEnabled(scheme, key, nextEnabled);
       const next = { ...disabledVars };
-      const list = next[selectedScheme] || [];
-      next[selectedScheme] = nextEnabled ? list.filter((k) => k !== key) : [...list, key];
+      const list = next[scheme] || [];
+      next[scheme] = nextEnabled ? list.filter((k) => k !== key) : [...list, key];
       setDisabledVars(next);
       showMessage(nextEnabled ? `Enabled ${key}` : `Disabled ${key}`);
     } catch (err) {
@@ -141,6 +142,53 @@ function App() {
     env.key.toLowerCase().includes(searchKeyword.toLowerCase()) ||
     env.value.toLowerCase().includes(searchKeyword.toLowerCase())
   );
+
+  const isSearching = searchKeyword.trim().length > 0;
+
+  const searchGroups = useMemo(() => {
+    const kw = searchKeyword.trim().toLowerCase();
+    if (!kw) return [];
+    const sources = searchScope === 'all' ? Object.keys(schemes) : (selectedScheme ? [selectedScheme] : []);
+    return sources
+      .map((scheme) => ({
+        scheme,
+        hits: Object.entries(schemes[scheme] || {})
+          .filter(([key, value]) => key.toLowerCase().includes(kw) || value.toLowerCase().includes(kw))
+          .map(([key, value]) => ({ key, value, disabled: isVarDisabled(scheme, key) })),
+      }))
+      .filter((group) => group.hits.length > 0);
+  }, [schemes, disabledVars, searchKeyword, searchScope, selectedScheme]);
+
+  const searchHitCount = searchGroups.reduce((sum, group) => sum + group.hits.length, 0);
+
+  const highlightMatch = (text: string, keyword: string) => {
+    const kw = keyword.trim();
+    if (!kw) return text;
+    const lower = text.toLowerCase();
+    const target = kw.toLowerCase();
+    const parts: React.ReactNode[] = [];
+    let cursor = 0;
+    let hit = lower.indexOf(target, cursor);
+    while (hit !== -1) {
+      if (hit > cursor) parts.push(text.slice(cursor, hit));
+      parts.push(<mark key={hit} className="bg-yellow-200 rounded-sm">{text.slice(hit, hit + kw.length)}</mark>);
+      cursor = hit + kw.length;
+      hit = lower.indexOf(target, cursor);
+    }
+    if (cursor < text.length) parts.push(text.slice(cursor));
+    return parts;
+  };
+
+  const jumpToScheme = (scheme: string, key?: string) => {
+    setSearchKeyword('');
+    setSelectedScheme(scheme);
+    if (!key) return;
+    setTimeout(() => {
+      const target = Array.from(document.querySelectorAll('[data-var-key]'))
+        .find((node) => node.getAttribute('data-var-key') === key);
+      target?.scrollIntoView({ block: 'center' });
+    }, 50);
+  };
 
   const updateDraft = (id: string, patch: Partial<VarDraft>) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -440,6 +488,76 @@ function App() {
     );
   };
 
+  const renderSearchResults = () => (
+    <div className="space-y-4">
+      {searchGroups.map(({ scheme, hits }) => (
+          <div key={scheme} className="bg-white/60 backdrop-blur-xl rounded-xl border border-slate-200/60 shadow-sm overflow-hidden">
+              <div className="px-5 py-2.5 bg-slate-50/60 border-b border-slate-200/60 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 text-xs font-bold text-slate-700">
+                      <span className={`w-2 h-2 rounded-full ${enabledSchemes.includes(scheme) ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.4)]' : 'bg-slate-300'}`}></span>
+                      <span>{scheme}</span>
+                      <span className="text-slate-400 font-medium">
+                          · {hits.length} {hits.length === 1 ? 'hit' : 'hits'} · {enabledSchemes.includes(scheme) ? 'Active' : 'Paused'}
+                      </span>
+                  </div>
+                  <button
+                      onClick={() => jumpToScheme(scheme)}
+                      className="px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 transition-colors"
+                  >
+                      Open
+                  </button>
+              </div>
+              <div className="grid grid-cols-12 gap-4 px-5 py-2 bg-slate-50/30 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <div className="col-span-4">Key</div>
+                  <div className="col-span-7">Value</div>
+                  <div className="col-span-1 text-right">Actions</div>
+              </div>
+              <div className="divide-y divide-slate-100">
+                  {hits.map((hit) => (
+                      <div key={hit.key} className={`group grid grid-cols-12 gap-4 px-5 py-3 items-center text-sm hover:bg-slate-50 transition-colors ${hit.disabled ? 'opacity-50' : ''}`}>
+                          <div
+                              className={`col-span-4 font-mono font-medium text-slate-700 truncate cursor-pointer hover:text-blue-600 ${hit.disabled ? 'line-through' : ''}`}
+                              title={`${hit.key} (click to open in ${scheme})`}
+                              onClick={() => jumpToScheme(scheme, hit.key)}
+                          >
+                              {highlightMatch(hit.key, searchKeyword)}
+                          </div>
+                          <div
+                              className="col-span-7 font-mono text-slate-600 truncate cursor-pointer hover:text-blue-600"
+                              title={`${hit.value} (click to open in ${scheme})`}
+                              onClick={() => jumpToScheme(scheme, hit.key)}
+                          >
+                              {highlightMatch(hit.value, searchKeyword)}
+                          </div>
+                          <div className="col-span-1 flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button
+                                  onClick={() => handleToggleVar(scheme, hit.key)}
+                                  className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-md"
+                                  title={hit.disabled ? 'Enable variable' : 'Disable variable'}
+                              >
+                                  {hit.disabled ? <Play size={16} /> : <Pause size={16} />}
+                              </button>
+                              <button
+                                  onClick={() => jumpToScheme(scheme, hit.key)}
+                                  className="px-1 text-blue-600 hover:bg-blue-50 rounded-md text-xs font-medium whitespace-nowrap"
+                                  title="Go to variable in its scheme"
+                              >
+                                  Go to
+                              </button>
+                          </div>
+                      </div>
+                  ))}
+              </div>
+          </div>
+      ))}
+      {searchHitCount === 0 && (
+          <div className="py-12 text-center text-slate-400 bg-white/60 rounded-xl border border-slate-200/60">
+              No matching variables in any scheme
+          </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex h-screen w-full text-slate-900 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-hidden bg-transparent">
       {/* Main Window Container with rounded corners */}
@@ -486,6 +604,42 @@ function App() {
           <div className="w-20"></div>
         </div>
 
+        {/* Global Search Bar - spans sidebar and main content */}
+        <div className="h-14 bg-blue-50/40 border-b border-blue-100 px-6 flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => setSearchScope(searchScope === 'all' ? 'current' : 'all')}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-200 bg-blue-100/70 text-blue-700 text-xs font-bold whitespace-nowrap hover:bg-blue-100 transition-colors"
+            title="Toggle search scope"
+          >
+            {searchScope === 'all' ? 'All Schemes' : selectedScheme || 'Current Scheme'}
+            <span className="text-blue-400 text-[10px]">▾</span>
+          </button>
+          <div className="relative flex-1 max-w-xl">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <input
+              type="text"
+              placeholder="Search variables across all schemes..."
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              className="w-full pl-10 pr-9 py-2 bg-white border border-blue-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all shadow-sm"
+            />
+            {isSearching && (
+              <button
+                onClick={() => setSearchKeyword('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                title="Clear search"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          {isSearching && (
+              <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold whitespace-nowrap">
+                  {searchHitCount} hits / {searchGroups.length} {searchGroups.length === 1 ? 'scheme' : 'schemes'}
+              </span>
+          )}
+        </div>
+
         {/* Content Area */}
         <div className="flex flex-1 overflow-hidden">
           {/* Sidebar */}
@@ -504,11 +658,11 @@ function App() {
               {Object.keys(schemes).map((name) => (
                   <div
                       key={name}
-                      onClick={() => setSelectedScheme(name)}
+                      onClick={() => jumpToScheme(name)}
                       className={`
                           group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200
-                          ${selectedScheme === name 
-                              ? 'bg-blue-50 text-blue-700 border border-blue-100 shadow-sm' 
+                          ${selectedScheme === name && !isSearching
+                              ? 'bg-blue-50 text-blue-700 border border-blue-100 shadow-sm'
                               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent'}
                       `}
                   >
@@ -579,9 +733,13 @@ function App() {
           <header className="h-16 border-b border-slate-200 bg-white px-6 flex items-center justify-between shadow-sm z-10">
               <div className="flex items-center gap-4">
                    <h2 className="text-lg font-bold text-slate-800 tracking-tight">
-                      {selectedScheme || 'No scheme selected'}
+                      {isSearching ? 'Search Results' : (selectedScheme || 'No scheme selected')}
                    </h2>
-                   {selectedScheme && enabledSchemes.includes(selectedScheme) && (
+                   {isSearching ? (
+                       <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold border border-blue-200">
+                          {searchScope === 'all' ? 'All Schemes' : (selectedScheme || 'Current Scheme')}
+                       </span>
+                   ) : selectedScheme && enabledSchemes.includes(selectedScheme) && (
                        <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-bold border border-green-200 flex items-center gap-1.5">
                           <span className="relative flex h-2 w-2">
                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
@@ -609,28 +767,26 @@ function App() {
           </header>
   
           {/* Toolbar */}
-          <div className="px-6 py-4 flex items-center justify-between gap-4">
-              <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                  <input
-                      type="text"
-                      placeholder="Search environment variables..."
-                      value={searchKeyword}
-                      onChange={(e) => setSearchKeyword(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all shadow-sm"
-                  />
-              </div>
-              <button 
-                  onClick={() => setShowNewVarInput(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm transition-all hover:shadow-md active:scale-95"
-              >
-                  <Plus size={18} />
-                  Add Variable
-              </button>
+          <div className="px-6 py-4 flex items-center justify-between gap-4 min-h-[68px]">
+              {isSearching ? (
+                  <span className="text-xs text-slate-500">
+                      Searching {searchScope === 'all' ? `all ${Object.keys(schemes).length} schemes` : `scheme "${selectedScheme}"`} (including disabled variables) · Click <b>Open</b> or <b>Go to</b> to edit in its scheme
+                  </span>
+              ) : (
+                  <button
+                      onClick={() => setShowNewVarInput(true)}
+                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-sm transition-all hover:shadow-md active:scale-95"
+                  >
+                      <Plus size={18} />
+                      Add Variable
+                  </button>
+              )}
           </div>
   
           {/* Content Area */}
           <div className="flex-1 overflow-y-auto px-6 pb-6">
+              {isSearching ? renderSearchResults() : (
+              <>
               {/* Add New Var Form */}
               {showNewVarInput && (
                   <div className="mb-4 p-4 bg-white/60 backdrop-blur-xl border border-blue-200/60 rounded-xl shadow-sm animate-in fade-in slide-in-from-top-2">
@@ -678,7 +834,7 @@ function App() {
                   <div className="divide-y divide-slate-100">
                       {Object.keys(drafts).filter((id) => drafts[id].isNew).map((id) => renderEditRow(id))}
                       {filteredEnvVars.map((env) => (
-                          <div key={env.key} className={drafts[env.key]
+                          <div key={env.key} data-var-key={env.key} className={drafts[env.key]
                               ? 'group'
                               : `group grid grid-cols-12 gap-4 px-6 py-3.5 items-center hover:bg-slate-50 transition-colors text-sm ${isVarDisabled(selectedScheme, env.key) ? 'opacity-50' : ''}`}>
                                {drafts[env.key] ? renderEditRow(env.key) : (
@@ -704,7 +860,7 @@ function App() {
                                               <Copy size={16} />
                                           </button>
                                           <button
-                                              onClick={() => handleToggleVar(env.key)}
+                                              onClick={() => handleToggleVar(selectedScheme, env.key)}
                                               className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
                                               title={isVarDisabled(selectedScheme, env.key) ? 'Enable variable' : 'Disable variable'}
                                           >
@@ -725,11 +881,13 @@ function App() {
                       
                       {filteredEnvVars.length === 0 && (
                           <div className="py-12 text-center text-slate-400">
-                              {searchKeyword ? 'No matching variables found' : 'No environment variables'}
+                              No environment variables
                           </div>
                       )}
                   </div>
               </div>
+              </>
+              )}
           </div>
       </main>
         </div> {/* End Content Area */}
