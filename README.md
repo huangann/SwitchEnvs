@@ -24,7 +24,8 @@ This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/Swi
 - **Portable Data Storage**: Scheme data is stored beside the executable in `.switchenvs/`
 - **Version Display & Auto-Update**: The build date version is shown in the title bar; startup checks GitHub Releases for a newer build and offers one-click download + restart replacement
 - **Import/Export**: Share schemes as JSON files
-- **Custom Window**: macOS-style frameless window with transparent background, rounded corners, maximize/restore, minimize, and close
+- **Custom Window**: macOS-style frameless window with hover glyphs on the traffic-light controls, maximize/restore, and minimize
+- **System Tray**: Closing the window hides it to the tray instead of exiting; double-click the tray icon or choose **Show SwitchEnvs** to restore, and **Quit SwitchEnvs** to exit completely
 
 ## Tech Stack
 
