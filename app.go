@@ -37,7 +37,7 @@ func NewApp() *App {
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	go a.startTray()
+	initTray(a)
 }
 
 // GetVersion returns the build date version injected at compile time

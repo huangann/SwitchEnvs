@@ -25,7 +25,7 @@ This fork is maintained at [huangann/SwitchEnvs](https://github.com/huangann/Swi
 - **Version Display & Auto-Update**: The build date version is shown in the title bar; startup checks GitHub Releases for a newer build and offers one-click download + restart replacement
 - **Import/Export**: Share schemes as JSON files
 - **Custom Window**: macOS-style frameless window with hover glyphs on the traffic-light controls, maximize/restore, and minimize
-- **System Tray**: Closing the window hides it to the tray instead of exiting; double-click the tray icon or choose **Show SwitchEnvs** to restore, and **Quit SwitchEnvs** to exit completely
+- **System Tray (Windows)**: Closing the window hides it to the tray instead of exiting; double-click the tray icon or choose **Show SwitchEnvs** to restore, and **Quit SwitchEnvs** to exit completely. On macOS the window hides to the background on close and can be restored from the Dock.
 
 ## Tech Stack
 
