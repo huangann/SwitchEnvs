@@ -695,19 +695,27 @@ function App() {
           <div className="absolute left-6 top-1/2 -translate-y-1/2 flex items-center gap-2" style={{ '--wails-draggable': 'no-drag' } as any}>
             <button
               onClick={() => Quit()}
-              className="w-3 h-3 rounded-full bg-red-500 hover:bg-red-600 transition-colors shadow-sm"
-              title="Close"
-            />
+              className="w-3 h-3 rounded-full bg-red-500 hover:bg-red-600 transition-colors shadow-sm flex items-center justify-center group"
+              title="Close (hide to tray)"
+            >
+              <span className="text-[9px] font-bold leading-none text-red-950 opacity-0 group-hover:opacity-100">×</span>
+            </button>
             <button
               onClick={() => WindowMinimise()}
-              className="w-3 h-3 rounded-full bg-yellow-500 hover:bg-yellow-600 transition-colors shadow-sm"
+              className="w-3 h-3 rounded-full bg-yellow-500 hover:bg-yellow-600 transition-colors shadow-sm flex items-center justify-center group"
               title="Minimize"
-            />
+            >
+              <span className="text-[9px] font-bold leading-none text-yellow-950 opacity-0 group-hover:opacity-100">−</span>
+            </button>
             <button
               onClick={() => handleToggleMaximise()}
-              className="w-3 h-3 rounded-full bg-green-500 hover:bg-green-600 transition-colors shadow-sm"
+              className="w-3 h-3 rounded-full bg-green-500 hover:bg-green-600 transition-colors shadow-sm flex items-center justify-center group"
               title={isMaximised ? 'Restore' : 'Maximize'}
-            />
+            >
+              <span className="text-[9px] font-bold leading-none text-green-950 opacity-0 group-hover:opacity-100">
+                  {isMaximised ? '⤢' : '+'}
+              </span>
+            </button>
           </div>
           
           {/* Center - App Title */}

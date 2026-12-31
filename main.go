@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"embed"
 
+	"github.com/energye/systray"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend/dist
@@ -34,6 +37,17 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		OnStartup:        app.startup,
+		OnBeforeClose: func(ctx context.Context) (prevent bool) {
+			if app.exiting.Load() {
+				return false
+			}
+			runtime.WindowHide(ctx)
+			return true
+		},
+		OnShutdown: func(ctx context.Context) {
+			app.exiting.Store(true)
+			systray.Quit()
+		},
 		Bind: []interface{}{
 			app,
 		},

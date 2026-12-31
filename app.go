@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -16,6 +17,7 @@ import (
 type App struct {
 	ctx     context.Context
 	Version string
+	exiting atomic.Bool
 }
 
 // SchemeData represents a single environment scheme
@@ -35,6 +37,7 @@ func NewApp() *App {
 // so we can call the runtime methods
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	go a.startTray()
 }
 
 // GetVersion returns the build date version injected at compile time
